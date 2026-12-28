@@ -1,0 +1,26 @@
+@AGENTS.md
+
+# PiP Windows — project guide
+
+Small always-on-top windows, each showing one part of the game. **Target: Plugin Hub.** Every change must pass
+AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope, constraints and build order: `docs/plan.md`.
+
+## Identity (public)
+- Published under the pseudonym **Luk** (GitHub org **LukRLPlugins**). Never write the maintainer's real name or
+  personal email anywhere: code, docs, commits, issues, PRs. Copyright lines: `Copyright (c) 2026, Luk`.
+- Before any `git push` or `gh` write, `gh api user --jq .login` must print `Luk-Plugins`. If not, stop and tell the
+  user; never switch accounts to fix it. `GH_CONFIG_DIR` is set in the gitignored `.claude/settings.local.json`.
+- Never commit machine paths or usernames.
+
+## Commands
+- `./gradlew build`: build and tests. `./gradlew run`: dev client, using the separate `pip-windows-dev` profile.
+- Only the user can test in-game; never drive the game client.
+
+## Architecture
+- `window/`: `PipWindow`, the shared always-on-top window. It must never take focus or send input to the game.
+- `inventory/` and future displays: one package each. Read game state on the client thread, build an unchanging
+  snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
+- Config group `pipwindows`; keys are prefixed with the display name and permanent once released.
+
+## Style
+Tabs, Allman braces, small commits, files staged by path.

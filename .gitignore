@@ -1,0 +1,18 @@
+.gradle
+build
+out/
+.idea/
+*.iml
+.project
+.settings/
+.classpath
+.vscode/
+nbactions.xml
+nb-configuration.xml
+nbproject/
+*.class
+*.tmp
+.claude/settings.local.json
+
+# Unprocessed screenshots (may show account names, chat, etc.); only cleaned copies go in docs/images
+raw screenshots/
