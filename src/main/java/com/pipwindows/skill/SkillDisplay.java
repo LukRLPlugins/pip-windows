@@ -31,6 +31,13 @@ import com.pipwindows.PipWindowsConfig;
 import com.pipwindows.skill.SkillSession.State;
 import com.pipwindows.window.DisplayWindow;
 import com.pipwindows.window.GameSkin;
+import java.awt.Point;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
@@ -59,6 +66,7 @@ import net.runelite.client.ui.ClientUI;
 public class SkillDisplay
 {
 	private static final String KEY_PREFIX = "skill";
+	private static final String CHOICE_KEY = "skillChoice";
 	// Wide enough to clear the inventory window in its default place
 	private static final int DEFAULT_LEFT = 190;
 	private static final int INVENTORY_SLOTS = 28;
@@ -92,10 +100,13 @@ public class SkillDisplay
 	private GameSkin skin;
 
 	private volatile boolean loggedIn;
+	/** What the user picked in the window, which may be AUTO. Remembered per character. */
+	private volatile WatchedSkill choice = WatchedSkill.AUTO;
 
 	// Client thread only
-	private WatchedSkill watched = WatchedSkill.OFF;
-	private SkillSession session = new SkillSession();
+	private final Map<WatchedSkill, SkillSession> sessions = new EnumMap<>(WatchedSkill.class);
+	/** The skill being shown: AUTO only until a skill has been detected. */
+	private WatchedSkill watched = WatchedSkill.AUTO;
 
 	// Swing thread only
 	private DisplayWindow window;
@@ -105,10 +116,11 @@ public class SkillDisplay
 	{
 		SwingUtilities.invokeLater(() ->
 		{
-			panel = new SkillPanel();
+			panel = new SkillPanel(skin);
 			window = new DisplayWindow(configManager, clientUi, skin, KEY_PREFIX, panel, SkillPanel.baseSize(),
-				DEFAULT_LEFT, () -> loggedIn && config.skillWatched() != WatchedSkill.OFF,
+				DEFAULT_LEFT, () -> loggedIn && config.skillEnabled(),
 				characterName::get, panel::setHighlighted);
+			window.setOnContentClicked(this::clicked);
 			applyConfig();
 		});
 		clientThread.invokeLater(() ->
@@ -131,18 +143,42 @@ public class SkillDisplay
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
-		if (watched != config.skillWatched())
-		{
-			restart();
-		}
 		Player player = client.getLocalPlayer();
-		if (watched == WatchedSkill.OFF || player == null)
+		if (!config.skillEnabled() || player == null)
 		{
 			return;
 		}
 
+		Set<WatchedSkill> doing = EnumSet.noneOf(WatchedSkill.class);
+		Set<WatchedSkill> gaining = EnumSet.noneOf(WatchedSkill.class);
+		for (WatchedSkill skill : sessions.keySet())
+		{
+			if (isDoing(player, skill))
+			{
+				doing.add(skill);
+			}
+			if (sessions.get(skill).hasGained(client.getSkillExperience(skill.skill())))
+			{
+				gaining.add(skill);
+			}
+		}
+		watched = choice == WatchedSkill.AUTO ? SkillDetector.detect(watched, doing, gaining) : choice;
+		sessions.forEach((skill, other) ->
+		{
+			if (skill != watched)
+			{
+				other.skip(client.getSkillExperience(skill.skill()));
+			}
+		});
+		if (watched == WatchedSkill.AUTO)
+		{
+			show(false);
+			return;
+		}
+
+		SkillSession session = sessions.get(watched);
 		int graceTicks = (int) Math.ceil(config.skillIdleDelay() * TICKS_PER_SECOND);
-		boolean stopped = session.tick(client.getSkillExperience(watched.skill()), isDoing(player), graceTicks);
+		boolean stopped = session.tick(client.getSkillExperience(watched.skill()), doing.contains(watched), graceTicks);
 		boolean full = watched.isGathering() && isInventoryFull();
 		show(full);
 		if (stopped)
@@ -164,6 +200,7 @@ public class SkillDisplay
 	@Subscribe
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
+		clientThread.invoke(this::restart);
 		SwingUtilities.invokeLater(() ->
 		{
 			if (window != null)
@@ -184,21 +221,55 @@ public class SkillDisplay
 
 	private void restart()
 	{
-		watched = config.skillWatched();
-		session = new SkillSession();
-		if (watched != WatchedSkill.OFF)
+		WatchedSkill saved = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, CHOICE_KEY, WatchedSkill.class);
+		choice = saved == null ? WatchedSkill.AUTO : saved;
+		watched = choice;
+		for (WatchedSkill skill : WatchedSkill.values())
 		{
-			show(false);
+			if (skill != WatchedSkill.AUTO)
+			{
+				sessions.put(skill, new SkillSession());
+			}
 		}
+		show(false);
 	}
 
-	private boolean isDoing(Player player)
+	private void clicked(Point at)
 	{
-		if (watched.isAnimation(player.getAnimation()))
+		if (!panel.isOnName(at))
+		{
+			return;
+		}
+		List<String> names = new ArrayList<>();
+		for (WatchedSkill skill : WatchedSkill.values())
+		{
+			names.add(skill.toString());
+		}
+		window.toggleDropDown(names, choice.ordinal(), picked -> choose(WatchedSkill.values()[picked]));
+	}
+
+	private void choose(WatchedSkill picked)
+	{
+		configManager.setRSProfileConfiguration(PipWindowsConfig.GROUP, CHOICE_KEY, picked);
+		choice = picked;
+		clientThread.invoke(() ->
+		{
+			// Auto-detect keeps showing the last skill until it sees another
+			if (picked != WatchedSkill.AUTO)
+			{
+				watched = picked;
+			}
+			show(false);
+		});
+	}
+
+	private static boolean isDoing(Player player, WatchedSkill skill)
+	{
+		if (skill.isAnimation(player.getAnimation()))
 		{
 			return true;
 		}
-		if (watched != WatchedSkill.FISHING)
+		if (skill != WatchedSkill.FISHING)
 		{
 			return false;
 		}
@@ -246,7 +317,9 @@ public class SkillDisplay
 
 	private void show(boolean inventoryFull)
 	{
-		SkillSnapshot snapshot = new SkillSnapshot(watched.toString(), skillIconManager.getSkillImage(watched.skill()),
+		SkillSession session = sessions.getOrDefault(watched, new SkillSession());
+		SkillSnapshot snapshot = new SkillSnapshot(watched.toString(),
+			watched == WatchedSkill.AUTO ? null : skillIconManager.getSkillImage(watched.skill()),
 			session.state(), session.ticksSinceActive(), session.gainedXp(), inventoryFull);
 		SwingUtilities.invokeLater(() ->
 		{

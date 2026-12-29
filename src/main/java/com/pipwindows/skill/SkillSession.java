@@ -70,6 +70,20 @@ final class SkillSession
 		return false;
 	}
 
+	/** Whether XP has gone up since the last tick. */
+	boolean hasGained(int xp)
+	{
+		return lastXp > 0 && xp > lastXp;
+	}
+
+	/** Pauses while another skill is being watched, so coming back neither counts missed XP nor alerts. */
+	void skip(int xp)
+	{
+		lastXp = xp;
+		ticksSinceActive = 0;
+		state = State.WAITING;
+	}
+
 	State state()
 	{
 		return state;

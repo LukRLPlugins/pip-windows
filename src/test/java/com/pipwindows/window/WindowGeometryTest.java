@@ -79,4 +79,23 @@ public class WindowGeometryTest
 		assertEquals(new Rectangle(-3840, -443, 160, 78),
 			WindowGeometry.inside(new Rectangle(-3900, -500, 160, 78), screen));
 	}
+
+	@Test
+	public void growingWindowStaysOnScreenThenReturns()
+	{
+		List<Rectangle> screens = Collections.singletonList(new Rectangle(0, 0, 1000, 800));
+		Point placed = new Point(800, 700);
+		Rectangle grown = WindowGeometry.resized(placed, new Rectangle(800, 700, 160, 80), new Dimension(160, 300), screens);
+		assertEquals(new Rectangle(800, 500, 160, 300), grown);
+		assertEquals(new Rectangle(800, 700, 160, 80),
+			WindowGeometry.resized(placed, grown, new Dimension(160, 80), screens));
+	}
+
+	@Test
+	public void windowLeftHangingOffScreenIsNotMoved()
+	{
+		assertEquals(new Rectangle(950, 100, 160, 300), WindowGeometry.resized(new Point(950, 100),
+			new Rectangle(950, 100, 160, 80), new Dimension(160, 300),
+			Collections.singletonList(new Rectangle(0, 0, 1000, 800))));
+	}
 }

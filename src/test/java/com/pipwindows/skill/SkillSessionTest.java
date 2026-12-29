@@ -90,6 +90,26 @@ public class SkillSessionTest
 	}
 
 	@Test
+	public void xpGainedWhileSkippedIsNotCounted()
+	{
+		session.tick(1000, true, GRACE);
+		assertTrue(session.hasGained(1025));
+		session.skip(1025);
+		assertFalse(session.hasGained(1025));
+		session.tick(1050, true, GRACE);
+		assertEquals(25, session.gainedXp());
+	}
+
+	@Test
+	public void comingBackToASkippedSkillDoesNotAlert()
+	{
+		session.tick(1000, true, GRACE);
+		session.skip(1000);
+		assertFalse(quietTicks(100, 1000));
+		assertEquals(State.WAITING, session.state());
+	}
+
+	@Test
 	public void xpArrivingAtLoginIsNotAGain()
 	{
 		session.tick(0, false, GRACE);

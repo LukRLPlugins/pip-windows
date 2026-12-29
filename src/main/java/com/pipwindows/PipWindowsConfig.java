@@ -26,7 +26,6 @@
 package com.pipwindows;
 
 import com.pipwindows.inventory.InventoryStyle;
-import com.pipwindows.skill.WatchedSkill;
 import com.pipwindows.window.FlashStyle;
 import com.pipwindows.window.ShowWhen;
 import net.runelite.client.config.Config;
@@ -168,15 +167,16 @@ public interface PipWindowsConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "skillWatched",
-		name = "Skill",
-		description = "The skill to watch. Pick one to open the window",
+		keyName = "skillEnabled",
+		name = "Enabled",
+		description = "Show the skill watch window while logged in."
+			+ "<br>Click the skill's name in the window to pick a skill or auto-detect it",
 		section = SKILL,
 		position = 0
 	)
-	default WatchedSkill skillWatched()
+	default boolean skillEnabled()
 	{
-		return WatchedSkill.OFF;
+		return true;
 	}
 
 	@ConfigItem(

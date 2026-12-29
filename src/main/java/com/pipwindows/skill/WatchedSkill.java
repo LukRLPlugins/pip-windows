@@ -37,7 +37,8 @@ import net.runelite.api.gameval.AnimationID;
  */
 public enum WatchedSkill
 {
-	OFF(null, false),
+	/** Follows whichever of the other skills the player is doing. */
+	AUTO(null, false),
 	WOODCUTTING(Skill.WOODCUTTING, true,
 		AnimationID.HUMAN_CANOEING_CARVE_TRAILBLAZER_AXE_NO_INFERNAL,
 		AnimationID.HUMAN_WOODCUTTING_TRAILBLAZER_AXE_NO_INFERNAL,
@@ -300,6 +301,6 @@ public enum WatchedSkill
 	@Override
 	public String toString()
 	{
-		return skill == null ? "Off" : skill.getName();
+		return skill == null ? "Auto-detect" : skill.getName();
 	}
 }

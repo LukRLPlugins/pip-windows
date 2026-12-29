@@ -16,7 +16,8 @@ on it while doing something else.
 - Can stay up all the time, or appear only while RuneLite isn't the focused window.
 
 ## Skill watch window
-- Pick a skill in the settings and a small window shows whether you're active or idle, for how long, and the XP gained.
+- Auto-detects the skill you're training, or click the skill's name in the window to pick one. The choice is remembered per character.
+- Shows whether you're active or idle, for how long, and the XP gained.
 - It waits until you start, then flashes and sends a RuneLite notification when you stop.
 - "Idle after" sets how long to wait first (3 seconds by default); raise it if you get false alerts.
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.

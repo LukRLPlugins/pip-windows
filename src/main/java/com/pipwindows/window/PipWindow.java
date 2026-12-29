@@ -43,6 +43,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JWindow;
@@ -62,7 +63,9 @@ public class PipWindow
 	private final int defaultLeft;
 	private Dimension baseSize;
 	private double scale;
-	private Runnable onClicked = () -> { };
+	/** Where the window was put, before any shift to keep it on screen as its content grows. */
+	private Point placedAt;
+	private Consumer<Point> onClicked = at -> { };
 
 	/**
 	 * @param defaultLeft how far left of the screen corner to open when there's no saved location
@@ -97,12 +100,13 @@ public class PipWindow
 	{
 		scale = WindowGeometry.clampScale(savedScale);
 		Dimension size = WindowGeometry.scaled(baseSize, scale);
-		window.setBounds(new Rectangle(WindowGeometry.place(savedLocation, size, defaultLeft, usableScreens()), size));
+		placedAt = WindowGeometry.place(savedLocation, size, defaultLeft, usableScreens());
+		window.setBounds(new Rectangle(placedAt, size));
 		window.validate();
 	}
 
-	/** Sets what happens when the user clicks the window without dragging it. */
-	public void setOnClicked(Runnable onClicked)
+	/** Sets what happens when the user clicks the window without dragging it, given where in the window. */
+	public void setOnClicked(Consumer<Point> onClicked)
 	{
 		this.onClicked = onClicked;
 	}
@@ -115,10 +119,16 @@ public class PipWindow
 		}
 	}
 
+	/** Changes the unscaled size, moving the window only if it would otherwise grow off the screen. */
 	public void setBaseSize(Dimension baseSize)
 	{
+		if (this.baseSize.equals(baseSize))
+		{
+			return;
+		}
 		this.baseSize = baseSize;
-		window.setSize(WindowGeometry.scaled(baseSize, scale));
+		window.setBounds(WindowGeometry.resized(placedAt, window.getBounds(), WindowGeometry.scaled(baseSize, scale),
+			usableScreens()));
 		window.validate();
 	}
 
@@ -148,7 +158,7 @@ public class PipWindow
 		return screens;
 	}
 
-	private static Rectangle usableBounds(GraphicsDevice device)
+	static Rectangle usableBounds(GraphicsDevice device)
 	{
 		GraphicsConfiguration configuration = device.getDefaultConfiguration();
 		Rectangle bounds = configuration.getBounds();
@@ -237,7 +247,7 @@ public class PipWindow
 			Point at = pointer.get();
 			if (pressedAt.equals(at))
 			{
-				onClicked.run();
+				onClicked.accept(grabbedAt);
 			}
 			else
 			{
@@ -245,7 +255,8 @@ public class PipWindow
 				{
 					moveTo(at);
 				}
-				onMoved.accept(window.getLocation(), scale);
+				placedAt = window.getLocation();
+				onMoved.accept(placedAt, scale);
 			}
 			pressedAt = null;
 		}
@@ -262,6 +273,7 @@ public class PipWindow
 			Rectangle bounds = new Rectangle(new Point(at.x - grabbedAt.x, at.y - grabbedAt.y),
 				WindowGeometry.scaled(baseSize, scale));
 			window.setBounds(keepOffScalingBoundary(bounds, at));
+			placedAt = window.getLocation();
 			window.validate();
 		}
 

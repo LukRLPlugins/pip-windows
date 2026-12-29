@@ -28,10 +28,13 @@ package com.pipwindows.window;
 import com.pipwindows.PipWindowsConfig;
 import java.awt.Dimension;
 import java.awt.Point;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.ui.ClientUI;
@@ -51,12 +54,16 @@ public class DisplayWindow
 	private final String keyPrefix;
 	private final BooleanSupplier wanted;
 	private final Supplier<String> characterName;
+	private final GameSkin skin;
+	private final JComponent content;
 	private final GameFrame frame;
 	private final PipWindow window;
 	private final Flasher flasher;
 	private final Timer visibilityTimer;
 	private ShowWhen showWhen = ShowWhen.ALWAYS;
 	private FlashStyle flashStyle = FlashStyle.OFF;
+	private Consumer<Point> onContentClicked = at -> { };
+	private DropDown dropDown;
 
 	/**
 	 * @param keyPrefix start of the config keys the position is saved under
@@ -75,6 +82,8 @@ public class DisplayWindow
 		this.keyPrefix = keyPrefix;
 		this.wanted = wanted;
 		this.characterName = characterName;
+		this.skin = skin;
+		this.content = content;
 
 		frame = new GameFrame(content, baseSize, skin);
 		flasher = new Flasher(highlighted ->
@@ -84,10 +93,36 @@ public class DisplayWindow
 		});
 		window = new PipWindow(frame, frame.baseSize(), saved(LOCATION, Point.class), savedScale(), defaultLeft,
 			this::saveBounds);
-		window.setOnClicked(flasher::stop);
+		window.setOnClicked(this::clicked);
 		// A Swing timer rather than game ticks, so the window still reacts if the client stops drawing
 		visibilityTimer = new Timer(VISIBILITY_CHECK_MS, e -> update());
 		visibilityTimer.start();
+	}
+
+	/** Sets what happens when the user clicks the content, given where in the content's own coordinates. */
+	public void setOnContentClicked(Consumer<Point> onContentClicked)
+	{
+		this.onContentClicked = onContentClicked;
+	}
+
+	/**
+	 * Opens a list of choices beside the window, or closes it if it's already open.
+	 *
+	 * @param selected index of the current choice
+	 * @param onPicked called with the index the user picks
+	 */
+	public void toggleDropDown(List<String> options, int selected, IntConsumer onPicked)
+	{
+		if (closeDropDown())
+		{
+			return;
+		}
+		double scale = frame.getWidth() / (double) frame.baseSize().width;
+		dropDown = new DropDown(SwingUtilities.getWindowAncestor(frame), skin, options, selected, scale, picked ->
+		{
+			closeDropDown();
+			onPicked.accept(picked);
+		});
 	}
 
 	/** Whether a config key only holds a window's saved position, so displays can ignore changes to it. */
@@ -134,6 +169,7 @@ public class DisplayWindow
 	{
 		visibilityTimer.stop();
 		flasher.stop();
+		closeDropDown();
 		window.dispose();
 	}
 
@@ -148,7 +184,34 @@ public class DisplayWindow
 			// Back in the game (or nothing left to show), so the alert has done its job
 			flasher.stop();
 		}
-		window.setVisible(show && (showWhen == ShowWhen.ALWAYS || !focused));
+		boolean visible = show && (showWhen == ShowWhen.ALWAYS || !focused);
+		if (dropDown != null && (!visible || dropDown.isPointerGone()))
+		{
+			closeDropDown();
+		}
+		window.setVisible(visible);
+	}
+
+	private void clicked(Point at)
+	{
+		flasher.stop();
+		Point inContent = SwingUtilities.convertPoint(frame, at, content);
+		if (content.contains(inContent))
+		{
+			onContentClicked.accept(inContent);
+		}
+	}
+
+	/** @return whether it was open */
+	private boolean closeDropDown()
+	{
+		if (dropDown == null)
+		{
+			return false;
+		}
+		dropDown.dispose();
+		dropDown = null;
+		return true;
 	}
 
 	private void saveBounds(Point location, double scale)

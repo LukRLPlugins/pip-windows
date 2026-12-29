@@ -22,7 +22,7 @@
 | Timers | Boosts and potion durations | Later |
 
 ## Skill watch
-1. The user picks a skill. It waits until it sees that skill start, so walking to the spot doesn't alert.
+1. The user picks a skill from the window, or leaves it on auto-detect. It waits until it sees that skill start, so walking to the spot doesn't alert.
 2. Active means a known animation for the skill, an XP drop in it or, for Fishing, still interacting with the spot.
 3. When those stop, an adjustable grace period covers normal gaps between actions.
 4. It alerts once, with a reason where known (e.g. inventory full), and re-arms when the skill starts again.

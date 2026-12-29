@@ -61,6 +61,31 @@ final class WindowGeometry
 	}
 
 	/**
+	 * Bounds for a window whose content changed size. It stays where the user put it unless it was fully on a
+	 * screen and would now stick out, so it returns there once the content shrinks again.
+	 */
+	static Rectangle resized(Point placedAt, Rectangle current, Dimension size, List<Rectangle> screens)
+	{
+		Rectangle wanted = new Rectangle(placedAt, size);
+		for (Rectangle screen : screens)
+		{
+			if (screen.contains(current))
+			{
+				return inside(wanted, screen);
+			}
+		}
+		return wanted;
+	}
+
+	/** Places a drop-down below its window, or above if there's no room below. */
+	static Rectangle dropDown(Rectangle window, Dimension size, Rectangle screen)
+	{
+		boolean fitsBelow = window.y + window.height + size.height <= screen.y + screen.height;
+		int y = fitsBelow ? window.y + window.height : window.y - size.height;
+		return inside(new Rectangle(new Point(window.x, y), size), screen);
+	}
+
+	/**
 	 * Returns the saved location if enough of the window would be on a screen to grab it, otherwise the
 	 * bottom right corner of the first screen (e.g. after a monitor is unplugged), moved left by defaultLeft.
 	 */

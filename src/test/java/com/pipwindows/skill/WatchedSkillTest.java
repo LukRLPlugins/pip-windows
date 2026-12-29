@@ -55,7 +55,7 @@ public class WatchedSkillTest
 	@Test
 	public void namesMatchTheGame()
 	{
-		assertEquals("Off", WatchedSkill.OFF.toString());
+		assertEquals("Auto-detect", WatchedSkill.AUTO.toString());
 		assertEquals("Woodcutting", WatchedSkill.WOODCUTTING.toString());
 	}
 }
