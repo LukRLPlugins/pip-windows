@@ -30,6 +30,7 @@ import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
 import com.pipwindows.inventory.InventorySnapshot.Fill;
 import com.pipwindows.window.DisplayWindow;
+import com.pipwindows.window.GameSkin;
 import java.awt.image.BufferedImage;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -80,6 +81,9 @@ public class InventoryDisplay
 
 	@Inject
 	private CharacterName characterName;
+
+	@Inject
+	private GameSkin skin;
 
 	private volatile boolean loggedIn;
 
@@ -234,8 +238,8 @@ public class InventoryDisplay
 
 	private void openWindow()
 	{
-		panel = new InventoryPanel();
-		window = new DisplayWindow(configManager, clientUi, KEY_PREFIX, panel,
+		panel = new InventoryPanel(skin);
+		window = new DisplayWindow(configManager, clientUi, skin, KEY_PREFIX, panel,
 			InventoryPanel.baseSize(config.inventoryStyle()), 0, () -> loggedIn && config.inventoryEnabled(),
 			characterName::get, panel::setHighlighted);
 		applyConfig();

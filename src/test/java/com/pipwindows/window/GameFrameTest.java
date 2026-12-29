@@ -29,32 +29,51 @@ import static org.junit.Assert.assertEquals;
 
 import java.awt.Dimension;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import javax.swing.JPanel;
 import org.junit.Test;
 
-public class NamedContentTest
+public class GameFrameTest
 {
 	private final JPanel display = new JPanel();
-	private final NamedContent content = new NamedContent(display, new Dimension(160, 64));
+	private final GameFrame frame = new GameFrame(display, new Dimension(148, 48), new GameSkin());
 
 	@Test
-	public void barSitsAboveTheDisplayAndScalesWithIt()
+	public void frameSurroundsTheDisplayAndScalesWithIt()
 	{
-		assertEquals(new Dimension(160, 80), content.baseSize());
+		assertEquals(new Dimension(160, 80), frame.baseSize());
 
-		content.setSize(320, 160);
-		content.doLayout();
-		assertEquals(new Rectangle(0, 32, 320, 128), display.getBounds());
+		frame.setSize(320, 160);
+		frame.doLayout();
+		assertEquals(new Rectangle(12, 52, 296, 96), display.getBounds());
 	}
 
 	@Test
-	public void displayFillsTheWindowWhenTheNameIsOff()
+	public void titleTakesNoRoomWhenTheNameIsOff()
 	{
-		content.configure(new Dimension(160, 64), false);
-		assertEquals(new Dimension(160, 64), content.baseSize());
+		frame.configure(new Dimension(148, 48), false);
+		assertEquals(new Dimension(160, 60), frame.baseSize());
 
-		content.setSize(160, 64);
-		content.doLayout();
-		assertEquals(new Rectangle(0, 0, 160, 64), display.getBounds());
+		frame.setSize(160, 60);
+		frame.doLayout();
+		assertEquals(new Rectangle(6, 6, 148, 48), display.getBounds());
+	}
+
+	@Test
+	public void trimRemovesTransparentMargins()
+	{
+		BufferedImage sprite = new BufferedImage(36, 36, BufferedImage.TYPE_INT_ARGB);
+		sprite.setRGB(0, 15, 0xFF000000);
+		sprite.setRGB(35, 20, 0xFF000000);
+
+		BufferedImage trimmed = GameSkin.trim(sprite);
+		assertEquals(36, trimmed.getWidth());
+		assertEquals(6, trimmed.getHeight());
+	}
+
+	@Test
+	public void trimKeepsFullyTransparentSprites()
+	{
+		assertEquals(4, GameSkin.trim(new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)).getWidth());
 	}
 }

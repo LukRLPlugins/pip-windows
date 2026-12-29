@@ -51,7 +51,7 @@ public class DisplayWindow
 	private final String keyPrefix;
 	private final BooleanSupplier wanted;
 	private final Supplier<String> characterName;
-	private final NamedContent namedContent;
+	private final GameFrame frame;
 	private final PipWindow window;
 	private final Flasher flasher;
 	private final Timer visibilityTimer;
@@ -60,13 +60,14 @@ public class DisplayWindow
 
 	/**
 	 * @param keyPrefix start of the config keys the position is saved under
+	 * @param baseSize the content's unscaled size, without the frame around it
 	 * @param defaultLeft how far left of the screen corner to open the first time, so windows don't overlap
 	 * @param wanted whether the display currently has something to show
 	 * @param characterName the name to show above the content
-	 * @param highlight turns the content's alert highlight on and off
+	 * @param highlight tells the content when it's on the red alert background
 	 */
-	public DisplayWindow(ConfigManager configManager, ClientUI clientUi, String keyPrefix, JComponent content,
-		Dimension baseSize, int defaultLeft, BooleanSupplier wanted, Supplier<String> characterName,
+	public DisplayWindow(ConfigManager configManager, ClientUI clientUi, GameSkin skin, String keyPrefix,
+		JComponent content, Dimension baseSize, int defaultLeft, BooleanSupplier wanted, Supplier<String> characterName,
 		Consumer<Boolean> highlight)
 	{
 		this.configManager = configManager;
@@ -75,9 +76,13 @@ public class DisplayWindow
 		this.wanted = wanted;
 		this.characterName = characterName;
 
-		flasher = new Flasher(highlight);
-		namedContent = new NamedContent(content, baseSize);
-		window = new PipWindow(namedContent, namedContent.baseSize(), saved(LOCATION, Point.class), savedScale(), defaultLeft,
+		frame = new GameFrame(content, baseSize, skin);
+		flasher = new Flasher(highlighted ->
+		{
+			frame.setHighlighted(highlighted);
+			highlight.accept(highlighted);
+		});
+		window = new PipWindow(frame, frame.baseSize(), saved(LOCATION, Point.class), savedScale(), defaultLeft,
 			this::saveBounds);
 		window.setOnClicked(flasher::stop);
 		// A Swing timer rather than game ticks, so the window still reacts if the client stops drawing
@@ -101,8 +106,8 @@ public class DisplayWindow
 	{
 		this.showWhen = showWhen;
 		this.flashStyle = flashStyle;
-		namedContent.configure(baseSize, nameShown);
-		window.setBaseSize(namedContent.baseSize());
+		frame.configure(baseSize, nameShown);
+		window.setBaseSize(frame.baseSize());
 		window.setOpacity(opacity);
 		if (flashStyle == FlashStyle.OFF)
 		{
@@ -134,7 +139,8 @@ public class DisplayWindow
 
 	private void update()
 	{
-		namedContent.setCharacterName(characterName.get());
+		frame.refreshSkin();
+		frame.setCharacterName(characterName.get());
 		boolean focused = clientUi.isFocused();
 		boolean show = wanted.getAsBoolean();
 		if (focused || !show)

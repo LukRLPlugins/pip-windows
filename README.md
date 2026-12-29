@@ -21,6 +21,8 @@ on it while doing something else.
 - "Idle after" sets how long to wait first (3 seconds by default); raise it if you get false alerts.
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
 
+The windows use the game's own interface graphics, so they look like part of Old School RuneScape.
+
 Each window has your character's name at the top, so you can tell them apart with several clients open. Turn it off with
 "Show character name".
 

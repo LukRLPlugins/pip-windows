@@ -26,9 +26,9 @@
 package com.pipwindows.skill;
 
 import com.pipwindows.skill.SkillSession.State;
+import com.pipwindows.window.GameSkin;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -36,13 +36,11 @@ import javax.swing.JComponent;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 
-/** Paints a snapshot at a fixed base size and scales it to fit the window. */
+/** Paints a snapshot at a fixed base size and scales it to fit its space in the window frame. */
 class SkillPanel extends JComponent
 {
-	private static final Dimension SIZE = new Dimension(160, 62);
-	private static final int ICON_AREA = 40;
-	private static final int BORDER = 2;
-	private static final Color HIGHLIGHT = new Color(150, 20, 20);
+	private static final Dimension SIZE = new Dimension(148, 52);
+	private static final int ICON_AREA = 38;
 
 	private SkillSnapshot snapshot;
 	private boolean highlighted;
@@ -67,32 +65,23 @@ class SkillPanel extends JComponent
 	@Override
 	protected void paintComponent(Graphics graphics)
 	{
+		if (snapshot == null)
+		{
+			return;
+		}
 		Graphics2D g = (Graphics2D) graphics.create();
 		try
 		{
 			g.scale(getWidth() / (double) SIZE.width, getHeight() / (double) SIZE.height);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-			g.setColor(highlighted ? HIGHLIGHT : ColorScheme.DARKER_GRAY_COLOR);
-			g.fillRect(0, 0, SIZE.width, SIZE.height);
-			if (snapshot == null)
-			{
-				return;
-			}
-
-			// Coloured text would be hard to read on the red highlight
-			Color accent = highlighted ? Color.WHITE : accent(snapshot.getState());
-			g.drawImage(snapshot.getIcon(), (ICON_AREA - snapshot.getIcon().getWidth()) / 2 + BORDER,
+			g.drawImage(snapshot.getIcon(), (ICON_AREA - snapshot.getIcon().getWidth()) / 2,
 				(SIZE.height - snapshot.getIcon().getHeight()) / 2, null);
-			draw(g, snapshot.getName(), FontManager.getRunescapeBoldFont(), Color.WHITE, 19);
-			draw(g, snapshot.status(), FontManager.getRunescapeFont(), accent, 36);
-			draw(g, snapshot.detail(), FontManager.getRunescapeFont(),
-				highlighted ? Color.WHITE : ColorScheme.LIGHT_GRAY_COLOR, 53);
-
-			g.setColor(accent);
-			g.fillRect(0, 0, SIZE.width, BORDER);
-			g.fillRect(0, SIZE.height - BORDER, SIZE.width, BORDER);
-			g.fillRect(0, 0, BORDER, SIZE.height);
-			g.fillRect(SIZE.width - BORDER, 0, BORDER, SIZE.height);
+			GameSkin.drawText(g, snapshot.getName(), FontManager.getRunescapeBoldFont(),
+				highlighted ? Color.WHITE : GameSkin.YELLOW, ICON_AREA, 16);
+			// Coloured text would be hard to read on the red alert background
+			GameSkin.drawText(g, snapshot.status(), FontManager.getRunescapeFont(),
+				highlighted ? Color.WHITE : color(snapshot.getState()), ICON_AREA, 32);
+			GameSkin.drawText(g, snapshot.detail(), FontManager.getRunescapeFont(), Color.WHITE, ICON_AREA, 48);
 		}
 		finally
 		{
@@ -100,23 +89,14 @@ class SkillPanel extends JComponent
 		}
 	}
 
-	private static void draw(Graphics2D g, String text, Font font, Color color, int y)
-	{
-		g.setFont(font);
-		g.setColor(Color.BLACK);
-		g.drawString(text, ICON_AREA + BORDER + 1, y + 1);
-		g.setColor(color);
-		g.drawString(text, ICON_AREA + BORDER, y);
-	}
-
-	private static Color accent(State state)
+	private static Color color(State state)
 	{
 		switch (state)
 		{
 			case ACTIVE:
-				return ColorScheme.PROGRESS_COMPLETE_COLOR;
+				return GameSkin.GREEN;
 			case IDLE:
-				return ColorScheme.PROGRESS_ERROR_COLOR;
+				return GameSkin.RED;
 			default:
 				return ColorScheme.LIGHT_GRAY_COLOR;
 		}

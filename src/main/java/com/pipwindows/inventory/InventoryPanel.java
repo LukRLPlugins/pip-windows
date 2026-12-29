@@ -25,6 +25,7 @@
  */
 package com.pipwindows.inventory;
 
+import com.pipwindows.window.GameSkin;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -34,28 +35,30 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import javax.swing.JComponent;
-import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 
-/** Paints a snapshot at a fixed base size and scales it to fit the window. */
+/** Paints a snapshot at a fixed base size and scales it to fit its space in the window frame. */
 class InventoryPanel extends JComponent
 {
 	private static final int COLUMNS = 4;
 	private static final int ROWS = InventorySnapshot.SLOTS / COLUMNS;
 	private static final int SLOT_WIDTH = 42;
 	private static final int SLOT_HEIGHT = 36;
-	private static final int PADDING = 6;
-	private static final int HEADER = 22;
-	private static final int BORDER = 2;
-	private static final Dimension GRID_SIZE = new Dimension(
-		COLUMNS * SLOT_WIDTH + PADDING * 2, HEADER + ROWS * SLOT_HEIGHT + PADDING);
-	private static final Dimension COUNT_SIZE = new Dimension(96, 44);
-	private static final Color HIGHLIGHT = new Color(150, 20, 20);
+	private static final int HEADER = 32;
+	private static final int ICON_GAP = 6;
+	private static final Dimension GRID_SIZE = new Dimension(COLUMNS * SLOT_WIDTH, HEADER + ROWS * SLOT_HEIGHT);
+	private static final Dimension COUNT_SIZE = new Dimension(126, 40);
 
+	private final GameSkin skin;
 	private InventorySnapshot snapshot = InventorySnapshot.EMPTY;
 	private InventoryStyle style = InventoryStyle.GRID;
 	private int warnAt = InventorySnapshot.SLOTS;
 	private boolean highlighted;
+
+	InventoryPanel(GameSkin skin)
+	{
+		this.skin = skin;
+	}
 
 	static Dimension baseSize(InventoryStyle style)
 	{
@@ -91,27 +94,15 @@ class InventoryPanel extends JComponent
 			g.scale(getWidth() / (double) base.width, getHeight() / (double) base.height);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-			g.setColor(highlighted ? HIGHLIGHT : ColorScheme.DARKER_GRAY_COLOR);
-			g.fillRect(0, 0, base.width, base.height);
-
-			// Red text would be hard to read on the red highlight
-			Color accent = highlighted ? Color.WHITE : accent(snapshot.fill(warnAt));
-			String count = snapshot.used() + "/" + InventorySnapshot.SLOTS;
 			if (style == InventoryStyle.GRID)
 			{
-				drawCentered(g, count, FontManager.getRunescapeBoldFont(), accent, base.width, HEADER);
+				drawCount(g, FontManager.getRunescapeBoldFont(), base.width, HEADER);
 				drawItems(g);
 			}
 			else
 			{
-				drawCentered(g, count, FontManager.getRunescapeBoldFont().deriveFont(32f), accent, base.width, base.height);
+				drawCount(g, FontManager.getRunescapeBoldFont().deriveFont(32f), base.width, base.height);
 			}
-
-			g.setColor(snapshot.fill(warnAt) == InventorySnapshot.Fill.NORMAL ? ColorScheme.MEDIUM_GRAY_COLOR : accent);
-			g.fillRect(0, 0, base.width, BORDER);
-			g.fillRect(0, base.height - BORDER, base.width, BORDER);
-			g.fillRect(0, 0, BORDER, base.height);
-			g.fillRect(base.width - BORDER, 0, BORDER, base.height);
 		}
 		finally
 		{
@@ -126,35 +117,40 @@ class InventoryPanel extends JComponent
 			BufferedImage image = snapshot.image(slot);
 			if (image != null)
 			{
-				int x = PADDING + slot % COLUMNS * SLOT_WIDTH + (SLOT_WIDTH - image.getWidth()) / 2;
+				int x = slot % COLUMNS * SLOT_WIDTH + (SLOT_WIDTH - image.getWidth()) / 2;
 				int y = HEADER + slot / COLUMNS * SLOT_HEIGHT + (SLOT_HEIGHT - image.getHeight()) / 2;
 				g.drawImage(image, x, y, null);
 			}
 		}
 	}
 
-	private static void drawCentered(Graphics2D g, String text, Font font, Color color, int width, int height)
+	/** Draws the backpack icon and the number of used slots, centred together. */
+	private void drawCount(Graphics2D g, Font font, int width, int height)
 	{
-		g.setFont(font);
-		FontMetrics metrics = g.getFontMetrics();
-		int x = (width - metrics.stringWidth(text)) / 2;
-		int y = (height - metrics.getHeight()) / 2 + metrics.getAscent();
-		g.setColor(Color.BLACK);
-		g.drawString(text, x + 1, y + 1);
-		g.setColor(color);
-		g.drawString(text, x, y);
+		String count = snapshot.used() + "/" + InventorySnapshot.SLOTS;
+		FontMetrics metrics = g.getFontMetrics(font);
+		BufferedImage icon = skin.get(GameSkin.INVENTORY_ICON);
+		int iconWidth = icon == null ? 0 : icon.getWidth() + ICON_GAP;
+		int x = (width - iconWidth - metrics.stringWidth(count)) / 2;
+		if (icon != null)
+		{
+			g.drawImage(icon, x, (height - icon.getHeight()) / 2, null);
+		}
+		// Coloured text would be hard to read on the red alert background
+		GameSkin.drawText(g, count, font, highlighted ? Color.WHITE : color(snapshot.fill(warnAt)),
+			x + iconWidth, (height - metrics.getHeight()) / 2 + metrics.getAscent());
 	}
 
-	private static Color accent(InventorySnapshot.Fill fill)
+	private static Color color(InventorySnapshot.Fill fill)
 	{
 		switch (fill)
 		{
 			case FULL:
-				return ColorScheme.PROGRESS_ERROR_COLOR;
+				return GameSkin.RED;
 			case NEARLY_FULL:
-				return ColorScheme.PROGRESS_INPROGRESS_COLOR;
+				return GameSkin.ORANGE;
 			default:
-				return Color.WHITE;
+				return GameSkin.YELLOW;
 		}
 	}
 }

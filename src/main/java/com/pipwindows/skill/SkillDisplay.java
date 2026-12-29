@@ -30,6 +30,7 @@ import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
 import com.pipwindows.skill.SkillSession.State;
 import com.pipwindows.window.DisplayWindow;
+import com.pipwindows.window.GameSkin;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
@@ -87,6 +88,9 @@ public class SkillDisplay
 	@Inject
 	private CharacterName characterName;
 
+	@Inject
+	private GameSkin skin;
+
 	private volatile boolean loggedIn;
 
 	// Client thread only
@@ -102,7 +106,7 @@ public class SkillDisplay
 		SwingUtilities.invokeLater(() ->
 		{
 			panel = new SkillPanel();
-			window = new DisplayWindow(configManager, clientUi, KEY_PREFIX, panel, SkillPanel.baseSize(),
+			window = new DisplayWindow(configManager, clientUi, skin, KEY_PREFIX, panel, SkillPanel.baseSize(),
 				DEFAULT_LEFT, () -> loggedIn && config.skillWatched() != WatchedSkill.OFF,
 				characterName::get, panel::setHighlighted);
 			applyConfig();

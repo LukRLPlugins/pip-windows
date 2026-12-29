@@ -28,6 +28,7 @@ package com.pipwindows;
 import com.google.inject.Provides;
 import com.pipwindows.inventory.InventoryDisplay;
 import com.pipwindows.skill.SkillDisplay;
+import com.pipwindows.window.GameSkin;
 import javax.inject.Inject;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -48,6 +49,9 @@ public class PipWindowsPlugin extends Plugin
 	private CharacterName characterName;
 
 	@Inject
+	private GameSkin skin;
+
+	@Inject
 	private InventoryDisplay inventoryDisplay;
 
 	@Inject
@@ -56,6 +60,7 @@ public class PipWindowsPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		skin.load();
 		eventBus.register(characterName);
 		inventoryDisplay.startUp();
 		eventBus.register(inventoryDisplay);
