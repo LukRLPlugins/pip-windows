@@ -46,6 +46,6 @@ and an optional flashing border around the monitor edge.
 - [x] Chat window with filter tabs. Confirmed in-game 2026-12-29
 - [x] One window per character with parts the user can arrange. Confirmed in-game 2026-12-29
 - [x] Icon
-- [ ] Sidebar panel, screenshots
+- [ ] Screenshots
 - [ ] v1 Hub submission
 - [ ] Game view (v1.1), with a frame-rate limit
