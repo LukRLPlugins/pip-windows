@@ -41,10 +41,11 @@ and an optional flashing border around the monitor edge.
 - [x] Repo setup
 - [x] Prototype: window shell and basic inventory. Confirmed in-game 2026-12-28: keeps updating while RuneLite is
   minimized
-- [ ] Inventory alerts (built, needs an in-game test)
-- [ ] Skill watch for the first eight skills (built, needs an in-game test)
+- [x] Inventory alerts. Confirmed in-game 2026-12-29
+- [x] Skill watch for the first eight skills. Confirmed in-game 2026-12-29, though not with every skill
 - [x] Chat window with filter tabs. Confirmed in-game 2026-12-29
-- [ ] One window per character with parts the user can arrange (built, needs an in-game test)
-- [ ] Sidebar panel, screenshots, icon
+- [x] One window per character with parts the user can arrange. Confirmed in-game 2026-12-29
+- [x] Icon
+- [ ] Sidebar panel, screenshots
 - [ ] v1 Hub submission
 - [ ] Game view (v1.1), with a frame-rate limit
