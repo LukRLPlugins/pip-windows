@@ -43,7 +43,7 @@ class SkillPanel extends JComponent
 {
 	private static final Dimension SIZE = new Dimension(148, 52);
 	private static final int ICON_AREA = 38;
-	private static final int NAME_HEIGHT = 20;
+	static final int NAME_HEIGHT = 20;
 	private static final int ARROW_LEFT = 137;
 	private static final int ARROW_TOP = 9;
 	private static final int ARROW_HEIGHT = 4;

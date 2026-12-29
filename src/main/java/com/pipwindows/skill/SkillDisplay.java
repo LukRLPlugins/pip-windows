@@ -25,12 +25,11 @@
  */
 package com.pipwindows.skill;
 
-import com.pipwindows.CharacterName;
-import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
 import com.pipwindows.skill.SkillSession.State;
-import com.pipwindows.window.DisplayWindow;
+import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
+import com.pipwindows.window.Part;
 import java.awt.Point;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -55,20 +54,15 @@ import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.FishingSpot;
 import net.runelite.client.game.SkillIconManager;
-import net.runelite.client.ui.ClientUI;
 
 /** Watches the chosen skill on the client thread and shows its status on the Swing thread. */
 @Singleton
 public class SkillDisplay
 {
-	private static final String KEY_PREFIX = "skill";
 	private static final String CHOICE_KEY = "skillChoice";
-	// Wide enough to clear the inventory window in its default place
-	private static final int DEFAULT_LEFT = 190;
 	private static final int INVENTORY_SLOTS = 28;
 	private static final double TICKS_PER_SECOND = 1 / 0.6;
 
@@ -77,9 +71,6 @@ public class SkillDisplay
 
 	@Inject
 	private ClientThread clientThread;
-
-	@Inject
-	private ClientUI clientUi;
 
 	@Inject
 	private SkillIconManager skillIconManager;
@@ -94,12 +85,11 @@ public class SkillDisplay
 	private PipWindowsConfig config;
 
 	@Inject
-	private CharacterName characterName;
+	private CanvasWindow window;
 
 	@Inject
 	private GameSkin skin;
 
-	private volatile boolean loggedIn;
 	/** What the user picked in the window, which may be AUTO. Remembered per character. */
 	private volatile WatchedSkill choice = WatchedSkill.AUTO;
 
@@ -109,7 +99,6 @@ public class SkillDisplay
 	private WatchedSkill watched = WatchedSkill.AUTO;
 
 	// Swing thread only
-	private DisplayWindow window;
 	private SkillPanel panel;
 
 	public void startUp()
@@ -117,34 +106,21 @@ public class SkillDisplay
 		SwingUtilities.invokeLater(() ->
 		{
 			panel = new SkillPanel(skin);
-			window = new DisplayWindow(configManager, clientUi, skin, KEY_PREFIX, panel, SkillPanel.baseSize(),
-				DEFAULT_LEFT, () -> loggedIn && config.skillEnabled(),
-				characterName::get, panel::setHighlighted);
-			window.setOnContentClicked(this::clicked);
-			applyConfig();
+			window.add(Part.SKILL, panel, SkillPanel.baseSize(), panel::setHighlighted, this::clicked);
 		});
-		clientThread.invokeLater(() ->
-		{
-			loggedIn = GameStates.isInGame(client.getGameState());
-			restart();
-		});
+		clientThread.invokeLater(this::restart);
 	}
 
 	public void shutDown()
 	{
-		SwingUtilities.invokeLater(() ->
-		{
-			window.dispose();
-			window = null;
-			panel = null;
-		});
+		SwingUtilities.invokeLater(() -> panel = null);
 	}
 
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
 		Player player = client.getLocalPlayer();
-		if (!config.skillEnabled() || player == null)
+		if (!window.isShown(Part.SKILL) || player == null)
 		{
 			return;
 		}
@@ -190,7 +166,6 @@ public class SkillDisplay
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		loggedIn = GameStates.isInGame(event.getGameState());
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			restart();
@@ -201,22 +176,6 @@ public class SkillDisplay
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
 		clientThread.invoke(this::restart);
-		SwingUtilities.invokeLater(() ->
-		{
-			if (window != null)
-			{
-				window.restoreBounds();
-			}
-		});
-	}
-
-	@Subscribe
-	public void onConfigChanged(ConfigChanged event)
-	{
-		if (PipWindowsConfig.GROUP.equals(event.getGroup()) && !DisplayWindow.isPositionKey(event.getKey()))
-		{
-			SwingUtilities.invokeLater(this::applyConfig);
-		}
 	}
 
 	private void restart()
@@ -245,7 +204,8 @@ public class SkillDisplay
 		{
 			names.add(skill.toString());
 		}
-		window.toggleDropDown(names, choice.ordinal(), picked -> choose(WatchedSkill.values()[picked]));
+		window.openList(Part.SKILL, SkillPanel.NAME_HEIGHT, names, choice.ordinal(),
+			picked -> choose(WatchedSkill.values()[picked]));
 	}
 
 	private void choose(WatchedSkill picked)
@@ -298,8 +258,8 @@ public class SkillDisplay
 
 	private void alert(boolean inventoryFull)
 	{
-		// The inventory window has already sent its own notification for this
-		boolean alreadyNotified = inventoryFull && config.inventoryEnabled()
+		// The inventory part has already sent its own notification for this
+		boolean alreadyNotified = inventoryFull && window.isShown(Part.INVENTORY)
 			&& config.inventoryFullNotification().isEnabled();
 		if (!alreadyNotified)
 		{
@@ -308,9 +268,9 @@ public class SkillDisplay
 		}
 		SwingUtilities.invokeLater(() ->
 		{
-			if (window != null)
+			if (panel != null)
 			{
-				window.flash();
+				window.flash(Part.SKILL, config.skillFlash());
 			}
 		});
 	}
@@ -323,23 +283,14 @@ public class SkillDisplay
 			session.state(), session.ticksSinceActive(), session.gainedXp(), inventoryFull);
 		SwingUtilities.invokeLater(() ->
 		{
-			if (window != null)
+			if (panel != null)
 			{
 				panel.setSnapshot(snapshot);
 				if (snapshot.getState() != State.IDLE)
 				{
-					window.stopFlashing();
+					window.stopFlashing(Part.SKILL);
 				}
 			}
 		});
-	}
-
-	private void applyConfig()
-	{
-		if (window != null)
-		{
-			window.configure(SkillPanel.baseSize(), config.showCharacterName(), config.skillOpacity(),
-				config.skillShowWhen(), config.skillFlash());
-		}
 	}
 }

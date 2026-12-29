@@ -44,7 +44,7 @@ public class PipWindowTest
 		SwingUtilities.invokeAndWait(() ->
 		{
 			JPanel content = new JPanel();
-			PipWindow window = new PipWindow(content, new Dimension(160, 80), new Point(50, 60), 1, 0, (p, s) -> { });
+			PipWindow window = new PipWindow(content, new Dimension(160, 80), new Point(50, 60), 1, (p, s) -> { });
 			try
 			{
 				assertEquals(new Point(50, 60), SwingUtilities.getWindowAncestor(content).getLocation());

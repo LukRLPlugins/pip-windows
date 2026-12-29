@@ -87,9 +87,9 @@ final class WindowGeometry
 
 	/**
 	 * Returns the saved location if enough of the window would be on a screen to grab it, otherwise the
-	 * bottom right corner of the first screen (e.g. after a monitor is unplugged), moved left by defaultLeft.
+	 * bottom right corner of the first screen (e.g. after a monitor is unplugged).
 	 */
-	static Point place(Point saved, Dimension size, int defaultLeft, List<Rectangle> screens)
+	static Point place(Point saved, Dimension size, List<Rectangle> screens)
 	{
 		if (saved != null)
 		{
@@ -106,7 +106,7 @@ final class WindowGeometry
 
 		Rectangle first = screens.get(0);
 		return new Point(
-			first.x + first.width - size.width - DEFAULT_MARGIN - defaultLeft,
+			first.x + first.width - size.width - DEFAULT_MARGIN,
 			first.y + first.height - size.height - DEFAULT_MARGIN);
 	}
 }

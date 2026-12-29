@@ -46,18 +46,17 @@ public class WindowGeometryTest
 	public void keepsSavedLocationOnAnyScreen()
 	{
 		List<Rectangle> screens = Arrays.asList(MAIN, LEFT);
-		assertEquals(new Point(50, 60), WindowGeometry.place(new Point(50, 60), SIZE, 0, screens));
-		assertEquals(new Point(-1000, 60), WindowGeometry.place(new Point(-1000, 60), SIZE, 0, screens));
+		assertEquals(new Point(50, 60), WindowGeometry.place(new Point(50, 60), SIZE, screens));
+		assertEquals(new Point(-1000, 60), WindowGeometry.place(new Point(-1000, 60), SIZE, screens));
 	}
 
 	@Test
 	public void movesToDefaultWhenUnsavedOrOffScreen()
 	{
 		List<Rectangle> screens = Collections.singletonList(MAIN);
-		assertEquals(DEFAULT, WindowGeometry.place(null, SIZE, 0, screens));
-		assertEquals(new Point(DEFAULT.x - 190, DEFAULT.y), WindowGeometry.place(null, SIZE, 190, screens));
-		assertEquals(DEFAULT, WindowGeometry.place(new Point(-1000, 60), SIZE, 0, screens));
-		assertEquals(DEFAULT, WindowGeometry.place(new Point(1915, 60), SIZE, 0, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(null, SIZE, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(new Point(-1000, 60), SIZE, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(new Point(1915, 60), SIZE, screens));
 	}
 
 	@Test

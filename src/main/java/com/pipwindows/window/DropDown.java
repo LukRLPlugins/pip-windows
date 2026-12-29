@@ -34,6 +34,7 @@ import java.awt.Graphics2D;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.PointerInfo;
+import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -60,7 +61,8 @@ class DropDown
 	private final JWindow window;
 	private long pointerLastSeen = System.nanoTime();
 
-	DropDown(Window owner, GameSkin skin, List<String> options, int selected, double scale, IntConsumer onPicked)
+	/** @param below what to open the list under, in screen coordinates */
+	DropDown(Window owner, Rectangle below, GameSkin skin, List<String> options, int selected, double scale, IntConsumer onPicked)
 	{
 		this.owner = owner;
 		Dimension listSize = new Dimension(LIST_WIDTH, ROW_HEIGHT * options.size());
@@ -71,9 +73,15 @@ class DropDown
 		window.setFocusableWindowState(false);
 		window.setAlwaysOnTop(true);
 		window.setContentPane(frame);
-		window.setBounds(WindowGeometry.dropDown(owner.getBounds(), WindowGeometry.scaled(frame.baseSize(), scale),
+		window.setBounds(WindowGeometry.dropDown(below, WindowGeometry.scaled(frame.baseSize(), scale),
 			PipWindow.usableBounds(owner.getGraphicsConfiguration().getDevice())));
 		window.setVisible(true);
+	}
+
+	/** The unscaled width of a list, including its border. */
+	static int width()
+	{
+		return LIST_WIDTH + GameFrame.BORDER * 2;
 	}
 
 	/** Whether the pointer has been away from both the list and its window for a moment. */

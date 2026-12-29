@@ -25,12 +25,10 @@
  */
 package com.pipwindows.chat;
 
-import com.pipwindows.CharacterName;
-import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
-import com.pipwindows.window.DisplayWindow;
-import com.pipwindows.window.FlashStyle;
+import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
+import com.pipwindows.window.Part;
 import com.pipwindows.window.ShowWhen;
 import java.awt.Point;
 import java.awt.image.BufferedImage;
@@ -52,10 +50,7 @@ import net.runelite.client.ui.ClientUI;
 @Singleton
 public class ChatDisplay
 {
-	private static final String KEY_PREFIX = "chat";
 	private static final String TAB_KEY = "chatTab";
-	// Clears the inventory and skill watch windows in their default places
-	private static final int DEFAULT_LEFT = 366;
 	private static final long DRAW_INTERVAL_NANOS = 200_000_000L;
 
 	@Inject
@@ -74,7 +69,7 @@ public class ChatDisplay
 	private PipWindowsConfig config;
 
 	@Inject
-	private CharacterName characterName;
+	private CanvasWindow window;
 
 	@Inject
 	private GameSkin skin;
@@ -82,8 +77,6 @@ public class ChatDisplay
 	@Inject
 	private ChatCapture capture;
 
-	private volatile boolean loggedIn;
-	private volatile boolean hasNewMessage;
 	/** The filter tab the user picked in the window. Remembered per character. */
 	private volatile ChatTab tab = ChatTab.ALL;
 
@@ -92,7 +85,6 @@ public class ChatDisplay
 	private long lastDrawn;
 
 	// Swing thread only
-	private DisplayWindow window;
 	private ChatPanel panel;
 
 	public void startUp()
@@ -100,34 +92,22 @@ public class ChatDisplay
 		SwingUtilities.invokeLater(() ->
 		{
 			panel = new ChatPanel(skin);
-			window = new DisplayWindow(configManager, clientUi, skin, KEY_PREFIX, panel,
-				ChatPanel.baseSize(config.chatLines()), DEFAULT_LEFT, this::isWanted, characterName::get,
-				highlighted -> { });
-			window.setOnContentClicked(this::clicked);
+			window.add(Part.CHAT, panel, ChatPanel.baseSize(config.chatLines()), highlighted -> { }, this::clicked);
 			applyConfig();
 		});
-		clientThread.invokeLater(() ->
-		{
-			loggedIn = GameStates.isInGame(client.getGameState());
-			restart();
-		});
+		clientThread.invokeLater(this::restart);
 	}
 
 	public void shutDown()
 	{
-		SwingUtilities.invokeLater(() ->
-		{
-			window.dispose();
-			window = null;
-			panel = null;
-		});
+		SwingUtilities.invokeLater(() -> panel = null);
 	}
 
 	@Subscribe
 	public void onClientTick(ClientTick event)
 	{
 		long now = System.nanoTime();
-		if (now - lastDrawn < DRAW_INTERVAL_NANOS || !config.chatEnabled()
+		if (now - lastDrawn < DRAW_INTERVAL_NANOS || !window.isShown(Part.CHAT)
 			|| client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -135,8 +115,8 @@ public class ChatDisplay
 		lastDrawn = now;
 
 		ChatTab shown = tab;
-		boolean seenInGame = config.chatShowWhen() == ShowWhen.UNFOCUSED && clientUi.isFocused();
-		hasNewMessage = newMessages.update(capture.newestId(shown), seenInGame, now);
+		boolean seenInGame = config.showWhen() == ShowWhen.UNFOCUSED && clientUi.isFocused();
+		setHasNew(newMessages.update(capture.newestId(shown), seenInGame, now));
 		if (!seenInGame)
 		{
 			show(capture.draw(shown), shown);
@@ -146,7 +126,6 @@ public class ChatDisplay
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		loggedIn = GameStates.isInGame(event.getGameState());
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			restart();
@@ -157,27 +136,15 @@ public class ChatDisplay
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
 		clientThread.invoke(this::restart);
-		SwingUtilities.invokeLater(() ->
-		{
-			if (window != null)
-			{
-				window.restoreBounds();
-			}
-		});
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (PipWindowsConfig.GROUP.equals(event.getGroup()) && !DisplayWindow.isPositionKey(event.getKey()))
+		if (PipWindowsConfig.GROUP.equals(event.getGroup()))
 		{
 			SwingUtilities.invokeLater(this::applyConfig);
 		}
-	}
-
-	private boolean isWanted()
-	{
-		return loggedIn && config.chatEnabled() && (hasNewMessage || !config.chatOnlyWhenNew());
 	}
 
 	private void restart()
@@ -185,9 +152,21 @@ public class ChatDisplay
 		ChatTab saved = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, TAB_KEY, ChatTab.class);
 		tab = saved == null ? ChatTab.ALL : saved;
 		newMessages.reset();
-		hasNewMessage = false;
+		setHasNew(false);
 		// Don't show the last account's messages while the next one logs in
 		show(null, tab);
+	}
+
+	private void setHasNew(boolean hasNew)
+	{
+		boolean available = hasNew || !config.chatOnlyWhenNew();
+		SwingUtilities.invokeLater(() ->
+		{
+			if (panel != null)
+			{
+				window.setAvailable(Part.CHAT, available);
+			}
+		});
 	}
 
 	private void show(BufferedImage chat, ChatTab shown)
@@ -221,10 +200,9 @@ public class ChatDisplay
 
 	private void applyConfig()
 	{
-		if (window != null)
+		if (panel != null)
 		{
-			window.configure(ChatPanel.baseSize(config.chatLines()), config.showCharacterName(), config.chatOpacity(),
-				config.chatShowWhen(), FlashStyle.OFF);
+			window.setSize(Part.CHAT, ChatPanel.baseSize(config.chatLines()));
 		}
 	}
 }

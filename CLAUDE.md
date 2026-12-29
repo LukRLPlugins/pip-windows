@@ -2,7 +2,7 @@
 
 # Luk's Interesting PiP — project guide
 
-Small always-on-top windows, each showing one part of the game. **Target: Plugin Hub.** Every change must pass
+One small always-on-top window per client, with inventory, skill watch and chat parts the user can arrange. **Target: Plugin Hub.** Every change must pass
 AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope, constraints and build order: `docs/plan.md`.
 
 ## Identity (public)
@@ -17,13 +17,16 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 - Only the user can test in-game; never drive the game client.
 
 ## Architecture
-- `window/`: `PipWindow`, the shared always-on-top window. It must never take focus or send input to the game.
-- `window/DisplayWindow`: wraps `PipWindow` with a position saved per character (RuneLite RS profile), show/hide, flashing and the character name bar. Every display uses it.
-- `window/GameFrame` paints the background, border and title around every display, using `window/GameSkin`: the game's own
+- `window/`: `PipWindow`, the always-on-top window. It must never take focus or send input to the game.
+- `window/CanvasWindow`: the plugin's one window. Owns the title bar menu, show/hide and flashing, and saves the position and
+  layout per character (RuneLite RS profile). Every display adds its panel to it as a `Part`.
+- `window/Canvas`: holds the parts and handles dragging them. `window/Layout`: the arranging maths (snapping, no overlaps),
+  free of Swing. `Part` names are saved in layouts, so never rename them once released.
+- `window/GameFrame` paints the background, border and title around the canvas, using `window/GameSkin`: the game's own
   sprites (loaded at runtime with `SpriteManager`, never bundled) and text colours. Displays paint only their content.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
-- `window/DropDown`: a list opened from a window. Swing menus don't work here, since they close on focus loss.
+- `window/DropDown`: a list opened from the window. Swing menus don't work here, since they close on focus loss.
 - `skill/SkillDetector`: picks the skill when set to auto-detect. Animations decide; XP only settles shared animations.
 - `skill/WatchedSkill`: animations per skill, from gameval constants. Never let users enter IDs, and never add Agility.
 - `chat/ChatCapture`: draws the latest messages from `Client.getMessages()`. Its tabs filter only our window; never change the

@@ -29,6 +29,7 @@ import com.google.inject.Provides;
 import com.pipwindows.chat.ChatDisplay;
 import com.pipwindows.inventory.InventoryDisplay;
 import com.pipwindows.skill.SkillDisplay;
+import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
 import javax.inject.Inject;
 import net.runelite.client.config.ConfigManager;
@@ -38,7 +39,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 
 @PluginDescriptor(
 	name = "Luk's Interesting PiP",
-	description = "Small always-on-top windows that each show one part of your game",
+	description = "A small always-on-top window for your inventory, skilling and chat, arranged how you like",
 	tags = {"pip", "picture", "window", "popout", "afk", "inventory", "full", "skilling", "chat"}
 )
 public class PipWindowsPlugin extends Plugin
@@ -51,6 +52,9 @@ public class PipWindowsPlugin extends Plugin
 
 	@Inject
 	private GameSkin skin;
+
+	@Inject
+	private CanvasWindow window;
 
 	@Inject
 	private InventoryDisplay inventoryDisplay;
@@ -66,6 +70,8 @@ public class PipWindowsPlugin extends Plugin
 	{
 		skin.load();
 		eventBus.register(characterName);
+		window.startUp();
+		eventBus.register(window);
 		inventoryDisplay.startUp();
 		eventBus.register(inventoryDisplay);
 		skillDisplay.startUp();
@@ -83,6 +89,8 @@ public class PipWindowsPlugin extends Plugin
 		skillDisplay.shutDown();
 		eventBus.unregister(chatDisplay);
 		chatDisplay.shutDown();
+		eventBus.unregister(window);
+		window.shutDown();
 		eventBus.unregister(characterName);
 	}
 

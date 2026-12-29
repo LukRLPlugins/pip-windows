@@ -31,6 +31,8 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.image.BufferedImage;
@@ -39,7 +41,7 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 
 /**
- * Surrounds a display with the game's interface background and border, and the character's name as its title.
+ * Surrounds its content with the game's interface background and border, and optionally a title and menu button.
  * Everything is painted at a fixed base size and scaled to fit the window.
  */
 class GameFrame extends JComponent
@@ -47,14 +49,18 @@ class GameFrame extends JComponent
 	static final int BORDER = 6;
 	static final int TITLE_HEIGHT = 20;
 	private static final int TITLE_MARGIN = 4;
+	private static final int MENU_WIDTH = 32;
+	private static final String DONE = "Done";
 	// The game's red background alone is too dull to catch the eye
 	private static final Color ALERT_TINT = new Color(255, 0, 0, 110);
 
 	private final JComponent content;
 	private final GameSkin skin;
 	private Dimension contentSize;
-	private boolean nameShown = true;
-	private String name = "";
+	private boolean titled = true;
+	private boolean menuShown;
+	private boolean arranging;
+	private String title = "";
 	private boolean highlighted;
 	private boolean skinPainted;
 
@@ -66,10 +72,10 @@ class GameFrame extends JComponent
 		add(content);
 	}
 
-	void configure(Dimension contentSize, boolean nameShown)
+	void configure(Dimension contentSize, boolean titled)
 	{
 		this.contentSize = contentSize;
-		this.nameShown = nameShown;
+		this.titled = titled;
 		revalidate();
 		repaint();
 	}
@@ -80,15 +86,36 @@ class GameFrame extends JComponent
 		return new Dimension(contentSize.width + BORDER * 2, contentSize.height + BORDER * 2 + titleHeight());
 	}
 
-	void setCharacterName(String name)
+	void setMenuShown(boolean menuShown)
 	{
-		if (!this.name.equals(name))
+		this.menuShown = menuShown;
+		repaint();
+	}
+
+	/** @param arranging whether the menu button should be a "Done" button */
+	void setTitle(String title, boolean arranging)
+	{
+		if (!this.title.equals(title) || this.arranging != arranging)
 		{
-			this.name = name;
+			this.title = title;
+			this.arranging = arranging;
 			repaint();
 		}
 	}
 
+	/** The title bar's size on screen, including the border above it. */
+	Dimension titleSize()
+	{
+		return new Dimension(getWidth(), (int) Math.round((BORDER + titleHeight()) * getHeight() / (double) baseSize().height));
+	}
+
+	boolean isOnMenu(Point at)
+	{
+		double scale = getWidth() / (double) baseSize().width;
+		return menuShown && at.y < titleSize().height && at.x >= getWidth() - (BORDER + MENU_WIDTH) * scale;
+	}
+
+	/** Turns the title bar red. The parts paint their own alert backgrounds. */
 	void setHighlighted(boolean highlighted)
 	{
 		this.highlighted = highlighted;
@@ -121,7 +148,7 @@ class GameFrame extends JComponent
 		try
 		{
 			Dimension base = baseSize();
-			g.setColor(highlighted ? ColorScheme.PROGRESS_ERROR_COLOR.darker() : ColorScheme.DARKER_GRAY_COLOR);
+			g.setColor(ColorScheme.DARKER_GRAY_COLOR);
 			g.fillRect(0, 0, getWidth(), getHeight());
 			g.scale(getWidth() / (double) base.width, getHeight() / (double) base.height);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -129,28 +156,48 @@ class GameFrame extends JComponent
 			skinPainted = skin.isLoaded();
 			if (skinPainted)
 			{
-				tile(g, skin.get(highlighted ? GameSkin.ALERT_BACKGROUND : GameSkin.BACKGROUND), 0, 0, base.width, base.height);
-				if (highlighted)
-				{
-					g.setColor(ALERT_TINT);
-					g.fillRect(0, 0, base.width, base.height);
-				}
-				if (nameShown)
+				tile(g, skin.get(GameSkin.BACKGROUND), 0, 0, base.width, base.height);
+			}
+			if (highlighted)
+			{
+				paintAlert(g, skin, new Rectangle(0, 0, base.width, BORDER + titleHeight()));
+			}
+			if (skinPainted)
+			{
+				if (titled)
 				{
 					BufferedImage divider = skin.get(GameSkin.DIVIDER);
 					tile(g, divider, BORDER, BORDER + TITLE_HEIGHT - divider.getHeight(), contentSize.width, divider.getHeight());
 				}
 				paintBorder(g, base);
 			}
-			if (nameShown)
+			if (titled)
 			{
-				paintName(g, base);
+				paintTitle(g, base);
+			}
+			if (menuShown)
+			{
+				paintMenu(g, base);
 			}
 		}
 		finally
 		{
 			g.dispose();
 		}
+	}
+
+	static void paintAlert(Graphics2D g, GameSkin skin, Rectangle area)
+	{
+		if (skin.isLoaded())
+		{
+			tile(g, skin.get(GameSkin.ALERT_BACKGROUND), area.x, area.y, area.width, area.height);
+			g.setColor(ALERT_TINT);
+		}
+		else
+		{
+			g.setColor(ColorScheme.PROGRESS_ERROR_COLOR.darker());
+		}
+		g.fill(area);
 	}
 
 	private void paintBorder(Graphics2D g, Dimension base)
@@ -179,17 +226,38 @@ class GameFrame extends JComponent
 			bottom ? base.height - corner.getHeight() : 0, null);
 	}
 
-	private void paintName(Graphics2D g, Dimension base)
+	private void paintMenu(Graphics2D g, Dimension base)
+	{
+		if (arranging)
+		{
+			Font font = FontManager.getRunescapeSmallFont();
+			FontMetrics metrics = g.getFontMetrics(font);
+			GameSkin.drawText(g, DONE, font, GameSkin.GREEN, base.width - BORDER - TITLE_MARGIN - metrics.stringWidth(DONE),
+				BORDER + (TITLE_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
+			return;
+		}
+		for (int line = 0; line < 3; line++)
+		{
+			int x = base.width - BORDER - TITLE_MARGIN - 11;
+			int y = BORDER + 4 + line * 4;
+			g.setColor(Color.BLACK);
+			g.fillRect(x + 1, y + 1, 10, 2);
+			g.setColor(GameSkin.ORANGE);
+			g.fillRect(x, y, 10, 2);
+		}
+	}
+
+	private void paintTitle(Graphics2D g, Dimension base)
 	{
 		Font font = FontManager.getRunescapeBoldFont();
-		if (g.getFontMetrics(font).stringWidth(name) > contentSize.width - TITLE_MARGIN * 2)
+		if (g.getFontMetrics(font).stringWidth(title) > contentSize.width - (menuShown ? MENU_WIDTH : TITLE_MARGIN) * 2)
 		{
 			font = FontManager.getRunescapeSmallFont();
 		}
 		FontMetrics metrics = g.getFontMetrics(font);
-		int x = (base.width - metrics.stringWidth(name)) / 2;
+		int x = (base.width - metrics.stringWidth(title)) / 2;
 		int y = BORDER + (TITLE_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent();
-		GameSkin.drawText(g, name, font, GameSkin.ORANGE, x, y);
+		GameSkin.drawText(g, title, font, GameSkin.ORANGE, x, y);
 	}
 
 	private static void tile(Graphics2D g, BufferedImage image, int x, int y, int width, int height)
@@ -208,6 +276,6 @@ class GameFrame extends JComponent
 
 	private int titleHeight()
 	{
-		return nameShown ? TITLE_HEIGHT : 0;
+		return titled ? TITLE_HEIGHT : 0;
 	}
 }

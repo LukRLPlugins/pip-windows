@@ -1,44 +1,49 @@
 # Luk's Interesting PiP
 
-A RuneLite plugin that opens small always-on-top windows, each showing one part of your game, so you can keep an eye
-on it while doing something else.
+A RuneLite plugin that opens a small always-on-top window with your inventory, skilling and chat, arranged how you
+like, so you can keep an eye on the game while doing something else.
 
 **Status: early prototype. Not on the Plugin Hub yet.**
 
-## Inventory window
+## The window
+- Use the menu at the right of the title bar to show or hide each part, arrange them or reset the layout.
+- **Arrange and resize:** drag a part to move it, or drag its bottom right corner to resize it. Parts line up with each
+  other and never overlap. Click "Done" when you're finished.
+- Drag anywhere else to move the whole window, or its bottom right corner to resize everything.
+- The position, size and layout are remembered for each character.
+- It can stay up all the time, or appear only while RuneLite isn't the focused window.
+- Your character's name is at the top, so you can tell windows apart with several clients open. Turn it off with "Show
+  character name".
+
+## Inventory
 - Shows every item, or just the number of used slots.
 - Turns orange when nearly full (you choose the number) and red when full.
 - Flashes when your inventory fills while RuneLite isn't focused (slow flash, solid colour or off). It stops when you
   click the window, return to RuneLite or free up a slot.
 - Sends a RuneLite notification when full and, if you turn it on, when nearly full.
-- Drag it to move it; drag the bottom right corner to resize it. Its position and size are remembered for each
-  character.
-- Can stay up all the time, or appear only while RuneLite isn't the focused window.
 
-## Skill watch window
-- Auto-detects the skill you're training, or click the skill's name in the window to pick one. The choice is remembered per character.
+## Skill watch
+- Auto-detects the skill you're training, or click the skill's name to pick one. The choice is remembered per character.
 - Shows whether you're active or idle, for how long, and the XP gained.
 - It waits until you start, then flashes and sends a RuneLite notification when you stop.
 - "Idle after" sets how long to wait first (3 seconds by default); raise it if you get false alerts.
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
 
-## Chat window
-- Shows your latest messages in the game's colours. Turn it on in the plugin's settings and choose how many lines.
+## Chat
+- Shows your latest messages in the game's colours. It's hidden until you turn it on from the window's menu. Choose how
+  many lines in the plugin's settings.
 - Tabs along the bottom filter it like the game's: All, Game, Public, Private, Channel, Clan and Trade. The choice is
   remembered per character. Clicking a tab only changes this window, not the chatbox in the game.
-- "Only for new messages" hides the window until a message arrives, then shows it for 15 seconds.
+- "Only for new messages" hides the chat until a message arrives, then shows it for 15 seconds.
 - **Privacy:** the window stays on top of other programs, so private messages can be seen if you stream or share your
   screen.
 - Messages you hide in the game, such as with its filtered or friends-only options or the Chat Filter plugin, can still
   appear here.
 - It only shows messages; you can't type in it.
 
-The windows use the game's own interface graphics, so they look like part of Old School RuneScape.
+The window uses the game's own interface graphics, so it looks like part of Old School RuneScape.
 
-Each window has your character's name at the top, so you can tell them apart with several clients open. Turn it off with
-"Show character name".
-
-The windows are display-only: they never send input to the game or change which window is focused.
+The window is display-only: it never sends input to the game or changes which window is focused.
 
 ## Planned
 - **More skills** for skill watch.
