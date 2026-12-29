@@ -1,4 +1,4 @@
-# PiP Windows
+# Luk's Interesting PiP
 
 A RuneLite plugin that opens small always-on-top windows, each showing one part of your game, so you can keep an eye
 on it while doing something else.

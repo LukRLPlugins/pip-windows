@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# PiP Windows — project guide
+# Luk's Interesting PiP — project guide
 
 Small always-on-top windows, each showing one part of the game. **Target: Plugin Hub.** Every change must pass
 AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope, constraints and build order: `docs/plan.md`.

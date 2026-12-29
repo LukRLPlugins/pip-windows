@@ -36,7 +36,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
 @PluginDescriptor(
-	name = "PiP Windows",
+	name = "Luk's Interesting PiP",
 	description = "Small always-on-top windows that each show one part of your game",
 	tags = {"pip", "picture", "window", "popout", "afk", "inventory", "full", "skilling"}
 )
