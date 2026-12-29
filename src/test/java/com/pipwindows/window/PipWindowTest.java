@@ -30,6 +30,7 @@ import static org.junit.Assert.assertEquals;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.Rectangle;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import org.junit.Assume;
@@ -52,6 +53,9 @@ public class PipWindowTest
 				window.restore(new Point(200, 220), 1.5);
 				assertEquals(new Point(200, 220), SwingUtilities.getWindowAncestor(content).getLocation());
 				assertEquals(new Dimension(240, 120), SwingUtilities.getWindowAncestor(content).getSize());
+
+				window.resizeTo(new Dimension(200, 100), true, false);
+				assertEquals(new Rectangle(140, 220, 300, 150), SwingUtilities.getWindowAncestor(content).getBounds());
 			}
 			finally
 			{

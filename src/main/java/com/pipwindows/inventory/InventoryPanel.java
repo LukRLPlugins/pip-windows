@@ -26,6 +26,7 @@
 package com.pipwindows.inventory;
 
 import com.pipwindows.window.GameSkin;
+import com.pipwindows.window.PartPanel;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -34,20 +35,21 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import javax.swing.JComponent;
 import net.runelite.client.ui.FontManager;
 
-/** Paints a snapshot at a fixed base size and scales it to fit its space in the window frame. */
-class InventoryPanel extends JComponent
+/** Paints a snapshot in the room it's given, with as many items in a row as fit. */
+class InventoryPanel extends PartPanel
 {
-	private static final int COLUMNS = 4;
-	private static final int ROWS = InventorySnapshot.SLOTS / COLUMNS;
+	private static final int USUAL_COLUMNS = 4;
 	private static final int SLOT_WIDTH = 42;
 	private static final int SLOT_HEIGHT = 36;
 	private static final int HEADER = 32;
 	private static final int ICON_GAP = 6;
-	private static final Dimension GRID_SIZE = new Dimension(COLUMNS * SLOT_WIDTH, HEADER + ROWS * SLOT_HEIGHT);
+	private static final Dimension GRID_SIZE = new Dimension(USUAL_COLUMNS * SLOT_WIDTH,
+		HEADER + rows(USUAL_COLUMNS) * SLOT_HEIGHT);
+	private static final Dimension MIN_GRID_SIZE = new Dimension(126, 122);
 	private static final Dimension COUNT_SIZE = new Dimension(126, 40);
+	private static final Dimension MIN_COUNT_SIZE = new Dimension(80, 26);
 
 	private final GameSkin skin;
 	private InventorySnapshot snapshot = InventorySnapshot.EMPTY;
@@ -63,6 +65,11 @@ class InventoryPanel extends JComponent
 	static Dimension baseSize(InventoryStyle style)
 	{
 		return new Dimension(style == InventoryStyle.GRID ? GRID_SIZE : COUNT_SIZE);
+	}
+
+	static Dimension minSize(InventoryStyle style)
+	{
+		return new Dimension(style == InventoryStyle.GRID ? MIN_GRID_SIZE : MIN_COUNT_SIZE);
 	}
 
 	void setSnapshot(InventorySnapshot snapshot)
@@ -90,18 +97,20 @@ class InventoryPanel extends JComponent
 		Graphics2D g = (Graphics2D) graphics.create();
 		try
 		{
-			Dimension base = baseSize(style);
-			g.scale(getWidth() / (double) base.width, getHeight() / (double) base.height);
+			g.scale(scale(), scale());
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
 			if (style == InventoryStyle.GRID)
 			{
-				drawCount(g, FontManager.getRunescapeBoldFont(), base.width, HEADER);
+				drawCount(g, FontManager.getRunescapeBoldFont(), area().width, HEADER);
 				drawItems(g);
 			}
 			else
 			{
-				drawCount(g, FontManager.getRunescapeBoldFont().deriveFont(32f), base.width, base.height);
+				double fit = fit(area().width, area().height, COUNT_SIZE.width, COUNT_SIZE.height);
+				g.scale(fit, fit);
+				drawCount(g, FontManager.getRunescapeBoldFont().deriveFont(32f), (int) (area().width / fit),
+					(int) (area().height / fit));
 			}
 		}
 		finally
@@ -110,15 +119,55 @@ class InventoryPanel extends JComponent
 		}
 	}
 
+	private static int rows(int columns)
+	{
+		return (InventorySnapshot.SLOTS + columns - 1) / columns;
+	}
+
+	/** How much something has to shrink to fit. Never more than 1, since only the text size makes things bigger. */
+	private static double fit(int width, int height, int neededWidth, int neededHeight)
+	{
+		return Math.min(1, Math.min(width / (double) neededWidth, height / (double) neededHeight));
+	}
+
+	/** How many items to put in a row: as many as fit, or whatever shrinks them least if there isn't room for all. */
+	static int columns(int width, int height)
+	{
+		int widest = Math.max(1, Math.min(InventorySnapshot.SLOTS, width / SLOT_WIDTH));
+		if (rows(widest) * SLOT_HEIGHT <= height)
+		{
+			return widest;
+		}
+		int best = 1;
+		for (int columns = 2; columns <= InventorySnapshot.SLOTS; columns++)
+		{
+			if (itemScale(columns, width, height) > itemScale(best, width, height))
+			{
+				best = columns;
+			}
+		}
+		return best;
+	}
+
+	static double itemScale(int columns, int width, int height)
+	{
+		return fit(width, height, columns * SLOT_WIDTH, rows(columns) * SLOT_HEIGHT);
+	}
+
 	private void drawItems(Graphics2D g)
 	{
+		int height = area().height - HEADER;
+		int columns = columns(area().width, height);
+		double itemScale = itemScale(columns, area().width, height);
+		g.translate((area().width - columns * SLOT_WIDTH * itemScale) / 2, HEADER);
+		g.scale(itemScale, itemScale);
 		for (int slot = 0; slot < InventorySnapshot.SLOTS; slot++)
 		{
 			BufferedImage image = snapshot.image(slot);
 			if (image != null)
 			{
-				int x = slot % COLUMNS * SLOT_WIDTH + (SLOT_WIDTH - image.getWidth()) / 2;
-				int y = HEADER + slot / COLUMNS * SLOT_HEIGHT + (SLOT_HEIGHT - image.getHeight()) / 2;
+				int x = slot % columns * SLOT_WIDTH + (SLOT_WIDTH - image.getWidth()) / 2;
+				int y = slot / columns * SLOT_HEIGHT + (SLOT_HEIGHT - image.getHeight()) / 2;
 				g.drawImage(image, x, y, null);
 			}
 		}

@@ -32,6 +32,7 @@ import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -41,7 +42,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import net.runelite.api.Client;
@@ -62,8 +62,12 @@ public class CanvasWindow
 {
 	private static final String LOCATION = "windowLocation";
 	private static final String SCALE = "windowScale";
-	private static final String LAYOUT = "windowLayout";
+	private static final String LAYOUT = "windowParts";
+	/** From the first release, where parts were zoomed. Only read, so that version still works with the same settings. */
+	private static final String OLD_LAYOUT = "windowLayout";
 	private static final int VISIBILITY_CHECK_MS = 200;
+	private static final List<String> TEXT_SIZES = Arrays.asList("Small", "Normal", "Large", "Larger", "Huge");
+	private static final List<Double> TEXT_SCALES = Arrays.asList(0.75, 1.0, 1.25, 1.5, 2.0);
 
 	@Inject
 	private Client client;
@@ -103,7 +107,7 @@ public class CanvasWindow
 	{
 		SwingUtilities.invokeLater(() ->
 		{
-			canvas = new Canvas(skin, this::layoutChanged);
+			canvas = new Canvas(skin, this::resizing, this::layoutChanged);
 			frame = new GameFrame(canvas, canvas.baseSize(), skin);
 			frame.setMenuShown(true);
 			window = new PipWindow(frame, frame.baseSize(), saved(LOCATION, Point.class), savedScale(),
@@ -137,13 +141,15 @@ public class CanvasWindow
 	}
 
 	/**
-	 * @param size the part's unscaled size
+	 * @param usual the part's unscaled size until the user changes it
+	 * @param min the smallest unscaled size that it still works at
 	 * @param highlight tells the part when it's on the red alert background
 	 * @param onClicked called with where in the part the user clicked
 	 */
-	public void add(Part part, JComponent content, Dimension size, Consumer<Boolean> highlight, Consumer<Point> onClicked)
+	public void add(Part part, PartPanel content, Dimension usual, Dimension min, Consumer<Boolean> highlight,
+		Consumer<Point> onClicked)
 	{
-		canvas.add(part, content, size, onClicked);
+		canvas.add(part, content, usual, min, onClicked);
 		flashers.put(part, new Flasher(on ->
 		{
 			if (on)
@@ -167,11 +173,13 @@ public class CanvasWindow
 		return shownParts.contains(part);
 	}
 
-	/** Changes a part's unscaled size. */
-	public void setSize(Part part, Dimension size)
+	/** Changes a part's usual unscaled size, for when it shows something else. */
+	public void setUsualSize(Part part, Dimension usual, Dimension min)
 	{
-		canvas.setSize(part, size);
-		resize();
+		if (canvas.setUsualSize(part, usual, min))
+		{
+			layoutChanged();
+		}
 	}
 
 	/** Sets whether a part has something to show right now, for ones that come and go. */
@@ -207,7 +215,7 @@ public class CanvasWindow
 		Rectangle heading = canvas.heading(part, headingHeight);
 		Point corner = canvas.getLocationOnScreen();
 		heading.translate(corner.x, corner.y);
-		openDropDown(heading, canvas.scale(part), options, selected, onPicked);
+		openDropDown(heading, canvas.scale(), options, selected, onPicked);
 	}
 
 	@Subscribe
@@ -223,7 +231,7 @@ public class CanvasWindow
 		{
 			if (window != null)
 			{
-				canvas.setArranging(false);
+				canvas.setEditing(false);
 				restoreLayout();
 				window.restore(saved(LOCATION, Point.class), savedScale());
 			}
@@ -255,8 +263,8 @@ public class CanvasWindow
 			return;
 		}
 		frame.refreshSkin();
-		frame.setTitle(canvas.isArranging() ? "Drag to arrange" : config.showCharacterName() ? characterName.get() : "",
-			canvas.isArranging());
+		frame.setTitle(canvas.isEditing() ? "Editing" : config.showCharacterName() ? characterName.get() : "",
+			canvas.isEditing());
 		boolean focused = clientUi.isFocused();
 		boolean wanted = loggedIn && canvas.isWorthShowing();
 		if (focused || !wanted)
@@ -264,8 +272,8 @@ public class CanvasWindow
 			// Back in the game (or nothing left to show), so the alerts have done their job
 			flashers.values().forEach(Flasher::stop);
 		}
-		// Arranging is easier with the game in view, so that keeps the window up
-		boolean visible = wanted && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isArranging());
+		// Editing is easier with the game in view, so that keeps the window up
+		boolean visible = wanted && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
 		if (dropDown != null && (!visible || dropDown.isPointerGone()))
 		{
 			closeDropDown();
@@ -282,9 +290,9 @@ public class CanvasWindow
 		}
 		if (frame.isOnMenu(at))
 		{
-			if (canvas.isArranging())
+			if (canvas.isEditing())
 			{
-				arrange(false);
+				edit(false);
 			}
 			else
 			{
@@ -302,27 +310,29 @@ public class CanvasWindow
 	private void openMenu()
 	{
 		List<String> rows = new ArrayList<>();
-		rows.add("Arrange and resize");
+		rows.add("Edit");
+		rows.add("Text size");
 		for (Part part : Part.values())
 		{
 			rows.add((canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase());
 		}
 		rows.add("Reset layout");
 
-		double scale = frame.getWidth() / (double) frame.baseSize().width;
-		Rectangle title = new Rectangle(frame.getLocationOnScreen(), frame.titleSize());
-		int listWidth = (int) Math.round(DropDown.width() * scale);
-		title.x = title.x + title.width - listWidth;
-		openDropDown(title, scale, rows, -1, picked ->
+		openTitleList(rows, -1, picked ->
 		{
+			int part = picked - 2;
 			if (picked == 0)
 			{
-				arrange(true);
+				edit(true);
 			}
-			else if (picked <= Part.values().length)
+			else if (picked == 1)
 			{
-				Part part = Part.values()[picked - 1];
-				canvas.setShown(part, !canvas.currentLayout().isShown(part));
+				openTitleList(TEXT_SIZES, TEXT_SCALES.indexOf(window.scale()),
+					size -> window.setScale(TEXT_SCALES.get(size)));
+			}
+			else if (part < Part.values().length)
+			{
+				canvas.setShown(Part.values()[part], !canvas.currentLayout().isShown(Part.values()[part]));
 				layoutChanged();
 			}
 			else
@@ -333,9 +343,18 @@ public class CanvasWindow
 		});
 	}
 
-	private void arrange(boolean arranging)
+	/** Opens a list under the menu button. */
+	private void openTitleList(List<String> rows, int selected, IntConsumer onPicked)
 	{
-		canvas.setArranging(arranging);
+		Rectangle title = new Rectangle(frame.getLocationOnScreen(), frame.titleSize());
+		int listWidth = (int) Math.round(DropDown.width() * window.scale());
+		title.x = title.x + title.width - listWidth;
+		openDropDown(title, window.scale(), rows, selected, onPicked);
+	}
+
+	private void edit(boolean editing)
+	{
+		canvas.setEditing(editing);
 		resize();
 		update();
 	}
@@ -367,6 +386,13 @@ public class CanvasWindow
 		window.setBaseSize(frame.baseSize());
 	}
 
+	/** Makes the window follow an edge that's being dragged. */
+	private void resizing()
+	{
+		frame.configure(canvas.baseSize(), true);
+		window.resizeTo(frame.baseSize(), canvas.isLeftMoving(), canvas.isTopMoving());
+	}
+
 	private void layoutChanged()
 	{
 		publishShownParts();
@@ -376,7 +402,14 @@ public class CanvasWindow
 
 	private void restoreLayout()
 	{
-		canvas.setLayout(Layout.load(saved(LAYOUT, String.class)));
+		String own = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, LAYOUT);
+		String ownOld = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT);
+		String shared = configManager.getConfiguration(PipWindowsConfig.GROUP, LAYOUT);
+		// A character's own layout comes first, even an old one
+		canvas.setLayout(own != null ? Layout.load(own)
+			: ownOld != null ? Layout.loadOld(ownOld)
+			: shared != null ? Layout.load(shared)
+			: Layout.loadOld(configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT)));
 		publishShownParts();
 		resize();
 	}
@@ -428,13 +461,18 @@ public class CanvasWindow
 		@Override
 		public boolean press(Point at)
 		{
-			return canvas.press(SwingUtilities.convertPoint(frame, at, canvas));
+			boolean handled = canvas.press(SwingUtilities.convertPoint(frame, at, canvas));
+			if (handled)
+			{
+				closeDropDown();
+			}
+			return handled;
 		}
 
 		@Override
-		public void drag(Point at)
+		public void drag(int dx, int dy)
 		{
-			canvas.drag(SwingUtilities.convertPoint(frame, at, canvas));
+			canvas.drag(dx, dy);
 		}
 
 		@Override
@@ -444,9 +482,15 @@ public class CanvasWindow
 		}
 
 		@Override
-		public int cursor(Point at)
+		public int hover(Point at)
 		{
-			return canvas.cursor(SwingUtilities.convertPoint(frame, at, canvas));
+			return canvas.hover(SwingUtilities.convertPoint(frame, at, canvas));
+		}
+
+		@Override
+		public void leave()
+		{
+			canvas.leave();
 		}
 	}
 }

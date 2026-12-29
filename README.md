@@ -6,17 +6,22 @@ like, so you can keep an eye on the game while doing something else.
 **Status: early prototype. Not on the Plugin Hub yet.**
 
 ## The window
-- Use the menu at the right of the title bar to show or hide each part, arrange them or reset the layout.
-- **Arrange and resize:** drag a part to move it, or drag its bottom right corner to resize it. Parts line up with each
-  other and never overlap. Click "Done" when you're finished.
-- Drag anywhere else to move the whole window, or its bottom right corner to resize everything.
+- Use the menu at the right of the title bar to show or hide each part, edit the layout, change the text size or reset the
+  layout.
+- **Resize:** drag any edge or corner of the window. The parts along that edge get the extra room, which shows more, such
+  as longer and extra lines of chat. The text stays the same size.
+- **Text size:** pick one from the menu to make everything bigger or smaller.
+- **Edit:** pick it from the menu, then drag parts to move them, or drag their edges and corners to change their shape.
+  They line up with each other and never overlap.
+  Click "Done" when you're finished.
+- Drag anywhere else to move the whole window.
 - The position, size and layout are remembered for each character.
 - It can stay up all the time, or appear only while RuneLite isn't the focused window.
 - Your character's name is at the top, so you can tell windows apart with several clients open. Turn it off with "Show
   character name".
 
 ## Inventory
-- Shows every item, or just the number of used slots.
+- Shows every item, or just the number of used slots. The number of items in a row changes to fit the space.
 - Turns orange when nearly full (you choose the number) and red when full.
 - Flashes when your inventory fills while RuneLite isn't focused (slow flash, solid colour or off). It stops when you
   click the window, return to RuneLite or free up a slot.
@@ -30,10 +35,13 @@ like, so you can keep an eye on the game while doing something else.
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
 
 ## Chat
-- Shows your latest messages in the game's colours. It's hidden until you turn it on from the window's menu. Choose how
-  many lines in the plugin's settings.
-- Tabs along the bottom filter it like the game's: All, Game, Public, Private, Channel, Clan and Trade. The choice is
+- Shows your latest messages in the game's colours. It's hidden until you turn it on from the window's menu.
+  Make it taller to see more lines.
+- Tabs along the bottom filter it like the game's: All, Game, Public, Private, Channel, Clan and Trade, which is
+  Group for group ironmen. The choice is
   remembered per character. Clicking a tab only changes this window, not the chatbox in the game.
+- Shows clan and friends chat ranks next to names, and when each message arrived. Turn the times off with "Timestamps";
+  they use the format set in RuneLite's own Timestamps plugin.
 - "Only for new messages" hides the chat until a message arrives, then shows it for 15 seconds.
 - **Privacy:** the window stays on top of other programs, so private messages can be seen if you stream or share your
   screen.

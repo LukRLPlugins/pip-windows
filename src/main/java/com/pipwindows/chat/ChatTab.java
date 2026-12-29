@@ -34,7 +34,7 @@ import net.runelite.api.ChatMessageType;
 enum ChatTab
 {
 	ALL("All"),
-	/** Whatever doesn't belong to one of the tabs below. */
+	/** Whatever doesn't belong to one of the tabs below, and group ironman broadcasts, which the game shows in both. */
 	GAME("Game"),
 	PUBLIC("Public", ChatMessageType.PUBLICCHAT, ChatMessageType.MODCHAT, ChatMessageType.AUTOTYPER,
 		ChatMessageType.MODAUTOTYPER),
@@ -42,13 +42,13 @@ enum ChatTab
 		ChatMessageType.LOGINLOGOUTNOTIFICATION),
 	CHANNEL("Channel", ChatMessageType.FRIENDSCHAT, ChatMessageType.FRIENDSCHATNOTIFICATION,
 		ChatMessageType.CHALREQ_FRIENDSCHAT),
-	/** Includes group ironman chat. */
 	CLAN("Clan", ChatMessageType.CLAN_CHAT, ChatMessageType.CLAN_MESSAGE, ChatMessageType.CLAN_GUEST_CHAT,
-		ChatMessageType.CLAN_GUEST_MESSAGE, ChatMessageType.CLAN_GIM_CHAT, ChatMessageType.CLAN_GIM_MESSAGE,
-		ChatMessageType.CLAN_GIM_FORM_GROUP, ChatMessageType.CLAN_GIM_GROUP_WITH,
+		ChatMessageType.CLAN_GUEST_MESSAGE, ChatMessageType.CLAN_GIM_GROUP_WITH,
 		ChatMessageType.CLAN_CREATION_INVITATION, ChatMessageType.CHALREQ_CLANCHAT),
+	/** Called Group for group ironmen, whose group chat it also shows. */
 	TRADE("Trade", ChatMessageType.TRADEREQ, ChatMessageType.TRADE, ChatMessageType.TRADE_SENT,
-		ChatMessageType.CHALREQ_TRADE);
+		ChatMessageType.CHALREQ_TRADE, ChatMessageType.CLAN_GIM_CHAT, ChatMessageType.CLAN_GIM_MESSAGE,
+		ChatMessageType.CLAN_GIM_FORM_GROUP);
 
 	/** Text that belongs to dialogue boxes rather than the chatbox. */
 	private static final Set<ChatMessageType> NEVER_SHOWN = EnumSet.of(ChatMessageType.DIALOG, ChatMessageType.MESBOX,
@@ -70,13 +70,13 @@ enum ChatTab
 			return false;
 		}
 		return this == ALL || (this == GAME
-			? Arrays.stream(values()).noneMatch(tab -> tab.types.contains(type))
+			? type == ChatMessageType.CLAN_GIM_MESSAGE || Arrays.stream(values()).noneMatch(tab -> tab.types.contains(type))
 			: types.contains(type));
 	}
 
-	@Override
-	public String toString()
+	/** @param inGroup whether the player is a group ironman */
+	String label(boolean inGroup)
 	{
-		return label;
+		return this == TRADE && inGroup ? "Group" : label;
 	}
 }

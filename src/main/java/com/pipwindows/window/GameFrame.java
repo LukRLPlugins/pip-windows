@@ -59,7 +59,7 @@ class GameFrame extends JComponent
 	private Dimension contentSize;
 	private boolean titled = true;
 	private boolean menuShown;
-	private boolean arranging;
+	private boolean editing;
 	private String title = "";
 	private boolean highlighted;
 	private boolean skinPainted;
@@ -92,13 +92,13 @@ class GameFrame extends JComponent
 		repaint();
 	}
 
-	/** @param arranging whether the menu button should be a "Done" button */
-	void setTitle(String title, boolean arranging)
+	/** @param editing whether the menu button should be a "Done" button */
+	void setTitle(String title, boolean editing)
 	{
-		if (!this.title.equals(title) || this.arranging != arranging)
+		if (!this.title.equals(title) || this.editing != editing)
 		{
 			this.title = title;
-			this.arranging = arranging;
+			this.editing = editing;
 			repaint();
 		}
 	}
@@ -228,7 +228,7 @@ class GameFrame extends JComponent
 
 	private void paintMenu(Graphics2D g, Dimension base)
 	{
-		if (arranging)
+		if (editing)
 		{
 			Font font = FontManager.getRunescapeSmallFont();
 			FontMetrics metrics = g.getFontMetrics(font);

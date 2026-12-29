@@ -21,7 +21,9 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 - `window/CanvasWindow`: the plugin's one window. Owns the title bar menu, show/hide and flashing, and saves the position and
   layout per character (RuneLite RS profile). Every display adds its panel to it as a `Part`.
 - `window/Canvas`: holds the parts and handles dragging them. `window/Layout`: the arranging maths (snapping, no overlaps),
-  free of Swing. `Part` names are saved in layouts, so never rename them once released.
+  and `window/EdgeDrag`: the resizing maths, both free of Swing. `Part` names are saved in layouts, so never rename them once released.
+- Parts are given room (`PartPanel.area()`) in units that don't depend on the text size, which is the window's scale.
+  Dragging an edge changes the room, never the scale.
 - `window/GameFrame` paints the background, border and title around the canvas, using `window/GameSkin`: the game's own
   sprites (loaded at runtime with `SpriteManager`, never bundled) and text colours. Displays paint only their content.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging

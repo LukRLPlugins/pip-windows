@@ -84,8 +84,8 @@ public class InventoryDisplay
 		SwingUtilities.invokeLater(() ->
 		{
 			panel = new InventoryPanel(skin);
-			window.add(Part.INVENTORY, panel, InventoryPanel.baseSize(config.inventoryStyle()), panel::setHighlighted,
-				at -> { });
+			window.add(Part.INVENTORY, panel, InventoryPanel.baseSize(config.inventoryStyle()),
+				InventoryPanel.minSize(config.inventoryStyle()), panel::setHighlighted, at -> { });
 			applyConfig();
 		});
 		clientThread.invokeLater(() ->
@@ -212,7 +212,8 @@ public class InventoryDisplay
 		if (panel != null)
 		{
 			panel.configure(config.inventoryStyle(), config.inventoryWarnAt());
-			window.setSize(Part.INVENTORY, InventoryPanel.baseSize(config.inventoryStyle()));
+			window.setUsualSize(Part.INVENTORY, InventoryPanel.baseSize(config.inventoryStyle()),
+				InventoryPanel.minSize(config.inventoryStyle()));
 		}
 	}
 }

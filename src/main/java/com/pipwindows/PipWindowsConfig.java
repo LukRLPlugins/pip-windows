@@ -213,16 +213,15 @@ public interface PipWindowsConfig extends Config
 		return false;
 	}
 
-	@Range(min = 2, max = 20)
 	@ConfigItem(
-		keyName = "chatLines",
-		name = "Lines",
-		description = "How many lines of chat to show",
+		keyName = "chatTimestamps",
+		name = "Timestamps",
+		description = "Show when each message arrived, in the format set in RuneLite's Timestamps plugin",
 		section = CHAT,
 		position = 1
 	)
-	default int chatLines()
+	default boolean chatTimestamps()
 	{
-		return 6;
+		return true;
 	}
 }

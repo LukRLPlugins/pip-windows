@@ -29,7 +29,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FontMetrics;
+import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.util.List;
@@ -68,6 +70,75 @@ public class ChatTextTest
 	}
 
 	@Test
+	public void showsNumbersInBroadcasts()
+	{
+		assertEquals("[Clan] Luk has reached 45,000,000 XP in Strength.", text(format(ChatMessageType.CLAN_MESSAGE, "",
+			"Clan", "Luk has reached <int_0=45000000><int_0:spacer> XP in Strength.")));
+		assertEquals("Luk received a drop: 142 x Dragon dart tip (170,542 coins).", text(format(
+			ChatMessageType.CLAN_MESSAGE, "", null,
+			"Luk received a drop: <int_0=142><int_0:spacer> x Dragon dart tip<int_0=170542> (<int_0:spacer> coins).")));
+		assertEquals("a  b", text(format(ChatMessageType.CLAN_MESSAGE, "", null, "a <int_0=x><int_0:spacer><int_1:spacer> b")));
+	}
+
+	@Test
+	public void leavesOutHiddenPrefixes()
+	{
+		assertEquals("[Group] Luk: hi", text(format(ChatMessageType.CLAN_GIM_CHAT, "Luk", "Group", "|hi")));
+		assertEquals("Luk has completed", text(format(ChatMessageType.CLAN_MESSAGE, "", null, "CA_ID:12|Luk has completed")));
+		assertEquals("Luk has left", text(format(ChatMessageType.CLAN_GIM_MESSAGE, "", null, "p|Luk has left")));
+		assertEquals("|hi", text(format(ChatMessageType.PUBLICCHAT, "", null, "|hi")));
+	}
+
+	@Test
+	public void findsWhoABroadcastIsAbout()
+	{
+		assertEquals("Iron\u00A0Man", ChatText.broadcastPlayer("<img=41> Iron\u00A0Man received a drop"));
+		assertEquals("Luk", ChatText.broadcastPlayer("CA_ID:12|Luk has completed"));
+		assertEquals("", ChatText.broadcastPlayer(null));
+	}
+
+	@Test
+	public void putsTheTimeFirst()
+	{
+		assertEquals("[10:12] [Clan] Luk: hi", text(ChatText.format("[10:12]", ChatMessageType.CLAN_CHAT, "Luk", "Clan",
+			"hi", false, number -> null)));
+	}
+
+	@Test
+	public void fallsBackWhenTheTimeFormatIsInvalid()
+	{
+		assertEquals("[HH:mm]", ChatCapture.timeFormatter("[bad").toPattern());
+		assertEquals("[HH:mm]", ChatCapture.timeFormatter(null).toPattern());
+		assertEquals("hh:mm a", ChatCapture.timeFormatter("hh:mm a").toPattern());
+	}
+
+	@Test
+	public void keepsTheParchmentBorderOffTheText()
+	{
+		BufferedImage parchment = new BufferedImage(506, 130, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = parchment.createGraphics();
+		g.setColor(Color.BLACK);
+		g.fillRect(0, 0, 506, 130);
+		g.setColor(Color.WHITE);
+		g.fillRect(8, 8, 490, 114);
+		g.dispose();
+		for (int lines : new int[]{2, 6, 20})
+		{
+			Dimension size = new Dimension(ChatCapture.USUAL_WIDTH, ChatCapture.height(lines));
+			BufferedImage image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_ARGB);
+			g = image.createGraphics();
+			ChatCapture.paintParchment(g, parchment, size.width, size.height);
+			g.dispose();
+			int pad = ChatCapture.PADDING;
+			assertEquals(Color.BLACK.getRGB(), image.getRGB(0, 0));
+			assertEquals(Color.WHITE.getRGB(), image.getRGB(size.width / 2, pad));
+			assertEquals(Color.WHITE.getRGB(), image.getRGB(size.width / 2, size.height - pad - 1));
+			assertEquals(Color.WHITE.getRGB(), image.getRGB(pad, size.height / 2));
+			assertEquals(Color.WHITE.getRGB(), image.getRGB(size.width - pad - 1, size.height / 2));
+		}
+	}
+
+	@Test
 	public void survivesBrokenTagsAndMissingText()
 	{
 		assertEquals("a > b < c", text(format(ChatMessageType.GAMEMESSAGE, null, null, "a > b < c<col=zz><img=x>")));
@@ -99,7 +170,7 @@ public class ChatTextTest
 
 	private static List<ChatText.Piece> format(ChatMessageType type, String name, String sender, String message)
 	{
-		return ChatText.format(type, name, sender, message, false, number -> number == 2 ? ICON : null);
+		return ChatText.format(null, type, name, sender, message, false, number -> number == 2 ? ICON : null);
 	}
 
 	private static String text(List<ChatText.Piece> pieces)

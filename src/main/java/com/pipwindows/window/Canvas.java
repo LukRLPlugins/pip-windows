@@ -35,57 +35,72 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import javax.swing.JComponent;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 
-/** Holds the parts, and lets the user drag and resize them while arranging. Use on the Swing thread only. */
+/**
+ * Holds the parts. In edit mode they can be moved and resized. Otherwise only the window's own edges can be dragged, and
+ * nothing is drawn to show it. Use on the Swing thread only.
+ */
 class Canvas extends JComponent implements PipWindow.DragHandler
 {
 	static final int MIN_WIDTH = 148;
 	private static final int HINT_HEIGHT = 40;
 	/** Room to drop parts to the right of and below the others. */
-	private static final int ARRANGE_MARGIN = 70;
+	private static final int EDIT_MARGIN = 70;
 	private static final int GRIP = 14;
+	/** How far either side of an edge it can be grabbed. */
+	private static final int REACH = 2;
+	private static final int EDGE_WIDTH = 2;
 	private static final Color SHADE = new Color(0, 0, 0, 110);
 
 	private static final class Item
 	{
-		private JComponent content;
-		private Dimension size;
+		private PartPanel content;
+		private Dimension usual;
+		private Dimension min;
 		private boolean available = true;
 		private boolean lit;
 		private Consumer<Point> onClicked;
 	}
 
 	private final GameSkin skin;
+	private final Runnable onResizing;
 	private final Runnable onArranged;
 	private final Map<Part, Item> items = new EnumMap<>(Part.class);
 	private Layout layout = new Layout();
-	private boolean arranging;
+	private boolean editing;
 	private Dimension baseSize = new Dimension(MIN_WIDTH, HINT_HEIGHT);
 	/** The top left of what's visible, which isn't 0, 0 while a part there is waiting to appear. */
 	private Point origin = new Point();
 
 	private Part dragged;
+	private Point startedAt;
+	/** The edge under the pointer or being dragged, or null. */
+	private EdgeDrag edge;
 	private boolean resizing;
-	private Point pressedAt;
-	private Rectangle startBounds;
-	private double startScale;
 
-	/** @param onArranged called when the user finishes moving or resizing a part */
-	Canvas(GameSkin skin, Runnable onArranged)
+	/**
+	 * @param onResizing called as the user drags an edge, when the window should follow
+	 * @param onArranged called when the user finishes moving or resizing a part
+	 */
+	Canvas(GameSkin skin, Runnable onResizing, Runnable onArranged)
 	{
 		this.skin = skin;
+		this.onResizing = onResizing;
 		this.onArranged = onArranged;
 	}
 
-	void add(Part part, JComponent content, Dimension size, Consumer<Point> onClicked)
+	void add(Part part, PartPanel content, Dimension usual, Dimension min, Consumer<Point> onClicked)
 	{
 		Item item = new Item();
 		item.content = content;
-		item.size = size;
+		item.usual = usual;
+		item.min = min;
 		item.onClicked = onClicked;
 		items.put(part, item);
 		add(content);
@@ -100,17 +115,27 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	void setLayout(Layout layout)
 	{
 		this.layout = layout;
-		dragged = null;
+		stopDragging();
 		arrange(null);
 	}
 
-	void setSize(Part part, Dimension size)
+	/**
+	 * Changes a part's usual size, and makes it that size.
+	 *
+	 * @return whether it's different from before
+	 */
+	boolean setUsualSize(Part part, Dimension usual, Dimension min)
 	{
-		if (!items.get(part).size.equals(size))
+		Item item = items.get(part);
+		if (item.usual.equals(usual))
 		{
-			items.get(part).size = size;
-			arrange(null);
+			return false;
 		}
+		item.usual = usual;
+		item.min = min;
+		layout.setBounds(part, new Rectangle(layout.bounds(part).getLocation(), usual));
+		arrange(null);
+		return true;
 	}
 
 	/** Sets whether a part has something to show right now. Its place is kept while it hasn't. */
@@ -128,15 +153,16 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	{
 		if (shown)
 		{
-			Rectangle bounds = bounds(part);
+			Rectangle bounds = layout.bounds(part);
 			int bottom = 0;
 			boolean covers = false;
 			for (Part other : items.keySet())
 			{
 				if (other != part && layout.isShown(other))
 				{
-					covers |= bounds(other).intersects(bounds);
-					bottom = Math.max(bottom, bounds(other).y + bounds(other).height + Layout.GAP);
+					Rectangle taken = layout.bounds(other);
+					covers |= taken.intersects(bounds);
+					bottom = Math.max(bottom, taken.y + taken.height + Layout.GAP);
 				}
 			}
 			if (covers)
@@ -155,22 +181,22 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		repaint();
 	}
 
-	void setArranging(boolean arranging)
+	void setEditing(boolean editing)
 	{
-		this.arranging = arranging;
-		dragged = null;
+		this.editing = editing;
+		stopDragging();
 		refresh();
 	}
 
-	boolean isArranging()
+	boolean isEditing()
 	{
-		return arranging;
+		return editing;
 	}
 
 	/** Whether there's a reason to show the window: something to see, or everything is off and needs turning on. */
 	boolean isWorthShowing()
 	{
-		return arranging || items.keySet().stream().anyMatch(this::isVisible)
+		return editing || items.keySet().stream().anyMatch(this::isVisible)
 			|| items.keySet().stream().noneMatch(layout::isShown);
 	}
 
@@ -183,20 +209,14 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	Rectangle heading(Part part, int height)
 	{
 		Rectangle bounds = items.get(part).content.getBounds();
-		return new Rectangle(bounds.x, bounds.y, bounds.width, (int) Math.round(height * scale(part)));
-	}
-
-	/** How many pixels one unit of a part takes up. */
-	double scale(Part part)
-	{
-		return items.get(part).content.getWidth() / (double) items.get(part).size.width;
+		return new Rectangle(bounds.x, bounds.y, bounds.width, (int) Math.round(height * scale()));
 	}
 
 	/** Passes a click to the part it's on, in that part's own coordinates. */
 	void clicked(Point at)
 	{
 		Part part = partAt(at);
-		if (part != null && !arranging)
+		if (part != null && !editing)
 		{
 			Point corner = items.get(part).content.getLocation();
 			items.get(part).onClicked.accept(new Point(at.x - corner.x, at.y - corner.y));
@@ -208,26 +228,15 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		// While parts are still being added, settling would shift the ones that are here into the gaps
 		if (items.size() == Part.values().length)
 		{
-			layout.settle(fixed, sizes());
+			items.forEach((part, item) -> layout.fill(part, item.usual, item.min));
+			layout.settle(fixed);
 		}
 		refresh();
 	}
 
-	private Map<Part, Dimension> sizes()
-	{
-		Map<Part, Dimension> sizes = new EnumMap<>(Part.class);
-		items.forEach((part, item) -> sizes.put(part, item.size));
-		return sizes;
-	}
-
 	private boolean isVisible(Part part)
 	{
-		return layout.isShown(part) && (arranging || items.get(part).available);
-	}
-
-	private Rectangle bounds(Part part)
-	{
-		return layout.bounds(part, items.get(part).size);
+		return layout.isShown(part) && (editing || items.get(part).available);
 	}
 
 	/** Works out the size again from what's visible. */
@@ -240,7 +249,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			entry.getValue().content.setVisible(visible);
 			if (visible)
 			{
-				Rectangle bounds = bounds(entry.getKey());
+				Rectangle bounds = layout.bounds(entry.getKey());
 				all = all == null ? bounds : all.union(bounds);
 			}
 		}
@@ -249,13 +258,14 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			all = new Rectangle(0, 0, MIN_WIDTH, HINT_HEIGHT);
 		}
 		origin = all.getLocation();
-		int margin = arranging ? ARRANGE_MARGIN : 0;
+		int margin = editing ? EDIT_MARGIN : 0;
 		baseSize = new Dimension(Math.max(MIN_WIDTH, all.width + margin), all.height + margin);
 		revalidate();
 		repaint();
 	}
 
-	private double scale()
+	/** How many pixels one unit takes up. */
+	double scale()
 	{
 		return getWidth() / (double) baseSize.width;
 	}
@@ -274,80 +284,203 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			return dragged;
 		}
 		return items.keySet().stream()
-			.filter(part -> isVisible(part) && onScreen(bounds(part)).contains(at)).findFirst().orElse(null);
+			.filter(part -> isVisible(part) && onScreen(layout.bounds(part)).contains(at)).findFirst().orElse(null);
 	}
 
 	private boolean isOnGrip(Part part, Point at)
 	{
-		Rectangle bounds = onScreen(bounds(part));
+		Rectangle bounds = onScreen(layout.bounds(part));
 		int grip = (int) Math.round(GRIP * scale());
 		return at.x >= bounds.x + bounds.width - grip && at.y >= bounds.y + bounds.height - grip;
+	}
+
+	/** The edge or corner at a point, or null: a part's in edit mode, otherwise the window's, which is around the title too. */
+	private EdgeDrag edgeAt(Point at)
+	{
+		Map<Part, Rectangle> parts = new EnumMap<>(Part.class);
+		Map<Part, Dimension> mins = new EnumMap<>(Part.class);
+		Rectangle all = null;
+		for (Part part : items.keySet())
+		{
+			if (isVisible(part))
+			{
+				Rectangle bounds = layout.bounds(part);
+				parts.put(part, bounds);
+				mins.put(part, items.get(part).min);
+				all = all == null ? bounds : all.union(bounds);
+			}
+		}
+		if (all == null)
+		{
+			return null;
+		}
+		int x = origin.x + (int) Math.floor(at.x / scale());
+		int y = origin.y + (int) Math.floor(at.y / scale());
+		EdgeDrag.Edge across = null;
+		EdgeDrag.Edge down = null;
+		if (!editing)
+		{
+			int left = x - origin.x;
+			int right = origin.x + baseSize.width - 1 - x;
+			int top = y - origin.y + GameFrame.TITLE_HEIGHT;
+			int bottom = origin.y + baseSize.height - 1 - y;
+			boolean corner = right < GRIP && bottom < GRIP;
+			boolean onSide = corner || left < REACH || right < REACH;
+			boolean onEnd = corner || top < REACH || bottom < REACH;
+			if (onSide || onEnd)
+			{
+				// Near a corner, either edge is enough to drag both
+				int sideReach = onEnd ? GRIP : REACH;
+				int endReach = onSide ? GRIP : REACH;
+				across = right < sideReach ? EdgeDrag.Edge.high(all.x + all.width, true)
+					: left < sideReach ? EdgeDrag.Edge.low(all.x, true) : null;
+				down = bottom < endReach ? EdgeDrag.Edge.high(all.y + all.height, true)
+					: top < endReach ? EdgeDrag.Edge.low(all.y, true) : null;
+				return new EdgeDrag(parts, mins, across, down);
+			}
+			return null;
+		}
+		Part grip = partAt(at);
+		if (grip != null && isOnGrip(grip, at))
+		{
+			across = EdgeDrag.Edge.high(parts.get(grip).x + parts.get(grip).width, false);
+			down = EdgeDrag.Edge.high(parts.get(grip).y + parts.get(grip).height, false);
+			return new EdgeDrag(parts, mins, across, down);
+		}
+		for (Rectangle part : parts.values())
+		{
+			// A little past the part's ends too, so its corners can be grabbed
+			if (y >= part.y - REACH && y < part.y + part.height + REACH)
+			{
+				across = across != null ? across : innerEdge(x, part.x, part.width,
+					parts.values().stream().filter(other -> other.y < part.y + part.height && part.y < other.y + other.height)
+						.mapToInt(other -> other.x + other.width));
+			}
+			if (x >= part.x - REACH && x < part.x + part.width + REACH)
+			{
+				down = down != null ? down : innerEdge(y, part.y, part.height,
+					parts.values().stream().filter(other -> other.x < part.x + part.width && part.x < other.x + other.width)
+						.mapToInt(other -> other.y + other.height));
+			}
+		}
+		return across == null && down == null ? null : new EdgeDrag(parts, mins, across, down);
+	}
+
+	/**
+	 * The edge of a part at a position, or null. Where two parts meet it's always the end of the first one.
+	 *
+	 * @param ends where the parts beside this one end
+	 */
+	private static EdgeDrag.Edge innerEdge(int at, int start, int length, IntStream ends)
+	{
+		int end = start + length;
+		if (at >= end - REACH && at < end + REACH)
+		{
+			return EdgeDrag.Edge.high(end, false);
+		}
+		if (at >= start - REACH && at < start + REACH)
+		{
+			OptionalInt before = ends.filter(other -> other <= start && start - other <= Layout.GAP).max();
+			return before.isPresent() ? EdgeDrag.Edge.high(before.getAsInt(), false) : EdgeDrag.Edge.low(start, false);
+		}
+		return null;
+	}
+
+	private void stopDragging()
+	{
+		dragged = null;
+		edge = null;
+		resizing = false;
+	}
+
+	/** Whether the window's right side should stay where it is while an edge is dragged, because the left one is moving. */
+	boolean isLeftMoving()
+	{
+		return resizing && edge.across != null && edge.across.low;
+	}
+
+	/** Like {@link #isLeftMoving()}, for the top. */
+	boolean isTopMoving()
+	{
+		return resizing && edge.down != null && edge.down.low;
 	}
 
 	@Override
 	public boolean press(Point at)
 	{
-		Part part = arranging ? partAt(at) : null;
+		edge = edgeAt(at);
+		resizing = edge != null;
+		if (resizing)
+		{
+			return true;
+		}
+		Part part = editing ? partAt(at) : null;
 		if (part == null)
 		{
 			return false;
 		}
 		dragged = part;
-		pressedAt = at;
-		startBounds = bounds(part);
-		startScale = layout.scale(part);
-		resizing = isOnGrip(part, at);
+		startedAt = layout.bounds(part).getLocation();
 		setComponentZOrder(items.get(part).content, 0);
 		return true;
 	}
 
 	@Override
-	public void drag(Point at)
+	public void drag(int pixelsX, int pixelsY)
 	{
-		if (dragged == null)
-		{
-			return;
-		}
-		int dx = (int) Math.round((at.x - pressedAt.x) / scale());
-		int dy = (int) Math.round((at.y - pressedAt.y) / scale());
+		int dx = (int) Math.round(pixelsX / scale());
+		int dy = (int) Math.round(pixelsY / scale());
 		if (resizing)
 		{
-			layout.setScale(dragged, startScale * (startBounds.width + dx) / startBounds.width);
+			edge.moved(dx, dy).forEach(layout::setBounds);
+			refresh();
+			onResizing.run();
 		}
-		else
+		else if (dragged != null)
 		{
 			// Keep a corner inside so it can't be lost
-			int x = Math.max(origin.x, Math.min(origin.x + baseSize.width - GRIP, startBounds.x + dx));
-			int y = Math.max(origin.y, Math.min(origin.y + baseSize.height - GRIP, startBounds.y + dy));
-			layout.moveTo(dragged, layout.snap(dragged, new Point(x, y), sizes()));
+			int x = Math.max(origin.x, Math.min(origin.x + baseSize.width - GRIP, startedAt.x + dx));
+			int y = Math.max(origin.y, Math.min(origin.y + baseSize.height - GRIP, startedAt.y + dy));
+			layout.moveTo(dragged, layout.snap(dragged, new Point(x, y)));
+			doLayout();
+			repaint();
 		}
-		doLayout();
-		repaint();
 	}
 
 	@Override
 	public void release()
 	{
-		if (dragged != null)
+		if (dragged != null || resizing)
 		{
 			Part part = dragged;
-			dragged = null;
+			stopDragging();
 			arrange(part);
 			onArranged.run();
 		}
 	}
 
 	@Override
-	public int cursor(Point at)
+	public int hover(Point at)
 	{
-		Part part = arranging ? partAt(at) : null;
-		return part != null && isOnGrip(part, at) ? Cursor.SE_RESIZE_CURSOR : Cursor.MOVE_CURSOR;
+		edge = edgeAt(at);
+		repaint();
+		return edge != null ? edge.cursor() : Cursor.MOVE_CURSOR;
+	}
+
+	@Override
+	public void leave()
+	{
+		if (!resizing)
+		{
+			edge = null;
+			repaint();
+		}
 	}
 
 	@Override
 	public void doLayout()
 	{
-		items.forEach((part, item) -> item.content.setBounds(onScreen(bounds(part))));
+		items.forEach((part, item) -> item.content.place(onScreen(layout.bounds(part)), scale()));
 	}
 
 	@Override
@@ -361,7 +494,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			{
 				if (item.lit && isVisible(part))
 				{
-					Rectangle bounds = bounds(part);
+					Rectangle bounds = layout.bounds(part);
 					GameFrame.paintAlert(g, skin, new Rectangle(bounds.x - origin.x, bounds.y - origin.y,
 						bounds.width, bounds.height));
 				}
@@ -382,24 +515,29 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	protected void paintChildren(Graphics graphics)
 	{
 		super.paintChildren(graphics);
-		if (!arranging)
-		{
-			return;
-		}
 		Graphics2D g = (Graphics2D) graphics.create();
 		try
 		{
 			g.scale(scale(), scale());
-			for (Part part : items.keySet())
+			if (editing)
 			{
-				if (part != dragged && isVisible(part))
+				for (Part part : items.keySet())
 				{
-					paintHandles(g, part);
+					if (part != dragged && isVisible(part))
+					{
+						paintHandles(g, part);
+					}
 				}
-			}
-			if (dragged != null)
-			{
-				paintHandles(g, dragged);
+				if (dragged != null)
+				{
+					paintHandles(g, dragged);
+				}
+				if (edge != null)
+				{
+					g.setColor(GameSkin.YELLOW);
+					paintEdge(g, edge.across, true);
+					paintEdge(g, edge.down, false);
+				}
 			}
 		}
 		finally
@@ -408,9 +546,36 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		}
 	}
 
+	/** Marks an edge that can be dragged. */
+	private void paintEdge(Graphics2D g, EdgeDrag.Edge line, boolean horizontal)
+	{
+		if (line == null)
+		{
+			return;
+		}
+		Rectangle along = null;
+		for (Part part : edge.resized(horizontal))
+		{
+			along = along == null ? layout.bounds(part) : along.union(layout.bounds(part));
+		}
+		if (along == null)
+		{
+			return;
+		}
+		along.translate(-origin.x, -origin.y);
+		if (horizontal)
+		{
+			g.fillRect(line.low ? along.x : along.x + along.width - EDGE_WIDTH, along.y, EDGE_WIDTH, along.height);
+		}
+		else
+		{
+			g.fillRect(along.x, line.low ? along.y : along.y + along.height - EDGE_WIDTH, along.width, EDGE_WIDTH);
+		}
+	}
+
 	private void paintHandles(Graphics2D g, Part part)
 	{
-		Rectangle bounds = bounds(part);
+		Rectangle bounds = layout.bounds(part);
 		bounds.translate(-origin.x, -origin.y);
 		g.setColor(SHADE);
 		g.fill(bounds);

@@ -50,13 +50,11 @@ import javax.swing.JWindow;
 import javax.swing.SwingUtilities;
 
 /**
- * A borderless always-on-top window: drag to move, drag the bottom right corner to resize.
+ * A borderless always-on-top window: drag to move. Its content handles dragging edges.
  * It never takes keyboard focus and never sends anything to the game. Use on the Swing thread only.
  */
 public class PipWindow
 {
-	private static final int GRIP = 16;
-
 	private final JWindow window = new JWindow();
 	private final BiConsumer<Point, Double> onMoved;
 	private final Supplier<Point> pointer;
@@ -64,6 +62,7 @@ public class PipWindow
 	private double scale;
 	/** Where the window was put, before any shift to keep it on screen as its content grows. */
 	private Point placedAt;
+	private boolean movedByContent;
 	private Consumer<Point> onClicked = at -> { };
 	private DragHandler dragHandler;
 
@@ -73,16 +72,20 @@ public class PipWindow
 		/** @return whether to handle this drag, instead of it moving the window */
 		boolean press(Point at);
 
-		void drag(Point at);
+		/** Called with how far the pointer is from where it was pressed. */
+		void drag(int dx, int dy);
 
 		void release();
 
-		/** The cursor to show at a point. */
-		int cursor(Point at);
+		/** Called as the pointer moves over the window. Returns the cursor to show. */
+		int hover(Point at);
+
+		/** Called when the pointer leaves the window. */
+		void leave();
 	}
 
 	/**
-	 * @param onMoved called with the new location and scale when the user finishes moving or resizing
+	 * @param onMoved called with the new location and scale when the user finishes moving or resizing the window
 	 */
 	public PipWindow(JComponent content, Dimension baseSize, Point savedLocation, double savedScale,
 		BiConsumer<Point, Double> onMoved)
@@ -147,6 +150,34 @@ public class PipWindow
 		window.setBounds(WindowGeometry.resized(placedAt, window.getBounds(), WindowGeometry.scaled(baseSize, scale),
 			usableScreens()));
 		window.validate();
+	}
+
+	/** Changes the size while an edge is being dragged, holding the right or bottom side still if the opposite one moves. */
+	void resizeTo(Dimension baseSize, boolean keepRight, boolean keepBottom)
+	{
+		this.baseSize = baseSize;
+		Dimension size = WindowGeometry.scaled(baseSize, scale);
+		Rectangle now = window.getBounds();
+		placedAt = new Point(keepRight ? now.x + now.width - size.width : now.x,
+			keepBottom ? now.y + now.height - size.height : now.y);
+		window.setBounds(new Rectangle(placedAt, size));
+		window.validate();
+		movedByContent = true;
+	}
+
+	double scale()
+	{
+		return scale;
+	}
+
+	/** Changes how big everything is, moving the window only if it would otherwise grow off the screen. */
+	void setScale(double scale)
+	{
+		this.scale = WindowGeometry.clampScale(scale);
+		window.setBounds(WindowGeometry.resized(placedAt, window.getBounds(),
+			WindowGeometry.scaled(baseSize, this.scale), usableScreens()));
+		window.validate();
+		onMoved.accept(placedAt, this.scale);
 	}
 
 	public void setOpacity(int percent)
@@ -217,8 +248,6 @@ public class PipWindow
 	{
 		private Point pressedAt;
 		private Point grabbedAt;
-		private int startWidth;
-		private boolean resizing;
 		private boolean handledByContent;
 
 		@Override
@@ -229,39 +258,27 @@ public class PipWindow
 			{
 				return;
 			}
-			handledByContent = !inGrip(e) && dragHandler != null && dragHandler.press(e.getPoint());
-			if (handledByContent)
-			{
-				return;
-			}
+			movedByContent = false;
+			handledByContent = dragHandler != null && dragHandler.press(e.getPoint());
 			pressedAt = at;
 			grabbedAt = e.getPoint();
-			startWidth = window.getWidth();
-			resizing = inGrip(e);
 		}
 
 		@Override
 		public void mouseDragged(MouseEvent e)
 		{
-			if (handledByContent)
-			{
-				dragHandler.drag(e.getPoint());
-				return;
-			}
 			Point at = pointer.get();
 			if (pressedAt == null || at == null)
 			{
 				return;
 			}
-			if (!resizing)
+			if (!handledByContent)
 			{
 				moveTo(at);
 			}
 			else if (window.getGraphicsConfiguration().getBounds().contains(at))
 			{
-				scale = WindowGeometry.clampScale((startWidth + at.x - pressedAt.x) / (double) baseSize.width);
-				window.setSize(WindowGeometry.scaled(baseSize, scale));
-				window.validate();
+				dragHandler.drag(at.x - pressedAt.x, at.y - pressedAt.y);
 			}
 		}
 
@@ -271,7 +288,12 @@ public class PipWindow
 			if (handledByContent && SwingUtilities.isLeftMouseButton(e))
 			{
 				handledByContent = false;
+				pressedAt = null;
 				dragHandler.release();
+				if (movedByContent)
+				{
+					onMoved.accept(placedAt, scale);
+				}
 				return;
 			}
 			if (pressedAt == null || !SwingUtilities.isLeftMouseButton(e))
@@ -285,7 +307,7 @@ public class PipWindow
 			}
 			else
 			{
-				if (!resizing && at != null)
+				if (at != null)
 				{
 					moveTo(at);
 				}
@@ -299,8 +321,16 @@ public class PipWindow
 		public void mouseMoved(MouseEvent e)
 		{
 			e.getComponent().setCursor(Cursor.getPredefinedCursor(
-				inGrip(e) ? Cursor.SE_RESIZE_CURSOR
-					: dragHandler == null ? Cursor.MOVE_CURSOR : dragHandler.cursor(e.getPoint())));
+				dragHandler == null ? Cursor.MOVE_CURSOR : dragHandler.hover(e.getPoint())));
+		}
+
+		@Override
+		public void mouseExited(MouseEvent e)
+		{
+			if (dragHandler != null)
+			{
+				dragHandler.leave();
+			}
 		}
 
 		private void moveTo(Point at)
@@ -310,11 +340,6 @@ public class PipWindow
 			window.setBounds(keepOffScalingBoundary(bounds, at));
 			placedAt = window.getLocation();
 			window.validate();
-		}
-
-		private boolean inGrip(MouseEvent e)
-		{
-			return e.getX() >= window.getWidth() - GRIP && e.getY() >= window.getHeight() - GRIP;
 		}
 	}
 }

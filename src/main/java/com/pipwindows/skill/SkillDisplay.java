@@ -106,7 +106,7 @@ public class SkillDisplay
 		SwingUtilities.invokeLater(() ->
 		{
 			panel = new SkillPanel(skin);
-			window.add(Part.SKILL, panel, SkillPanel.baseSize(), panel::setHighlighted, this::clicked);
+			window.add(Part.SKILL, panel, SkillPanel.baseSize(), SkillPanel.baseSize(), panel::setHighlighted, this::clicked);
 		});
 		clientThread.invokeLater(this::restart);
 	}
@@ -204,7 +204,7 @@ public class SkillDisplay
 		{
 			names.add(skill.toString());
 		}
-		window.openList(Part.SKILL, SkillPanel.NAME_HEIGHT, names, choice.ordinal(),
+		window.openList(Part.SKILL, panel.nameBottom(), names, choice.ordinal(),
 			picked -> choose(WatchedSkill.values()[picked]));
 	}
 

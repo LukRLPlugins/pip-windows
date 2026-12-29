@@ -31,8 +31,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.pipwindows.window.GameSkin;
+import java.awt.Dimension;
 import java.awt.Point;
+import java.awt.Rectangle;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import net.runelite.api.ChatMessageType;
 import org.junit.Test;
 
@@ -44,7 +48,8 @@ public class ChatTabTest
 		assertTrue(ChatTab.PUBLIC.shows(ChatMessageType.PUBLICCHAT));
 		assertTrue(ChatTab.PRIVATE.shows(ChatMessageType.PRIVATECHATOUT));
 		assertTrue(ChatTab.CHANNEL.shows(ChatMessageType.FRIENDSCHAT));
-		assertTrue(ChatTab.CLAN.shows(ChatMessageType.CLAN_GIM_CHAT));
+		assertTrue(ChatTab.TRADE.shows(ChatMessageType.CLAN_GIM_CHAT));
+		assertFalse(ChatTab.CLAN.shows(ChatMessageType.CLAN_GIM_MESSAGE));
 		assertTrue(ChatTab.TRADE.shows(ChatMessageType.TRADEREQ));
 		assertTrue(ChatTab.GAME.shows(ChatMessageType.SPAM));
 		assertFalse(ChatTab.GAME.shows(ChatMessageType.PRIVATECHAT));
@@ -52,12 +57,13 @@ public class ChatTabTest
 	}
 
 	@Test
-	public void everyMessageIsInAllAndExactlyOneOtherTab()
+	public void everyMessageIsInAllAndOneOtherTabExceptGroupBroadcasts()
 	{
 		for (ChatMessageType type : ChatMessageType.values())
 		{
 			long tabs = Arrays.stream(ChatTab.values()).filter(tab -> tab.shows(type)).count();
-			assertEquals(type.toString(), ChatTab.ALL.shows(type) ? 2 : 0, tabs);
+			assertEquals(type.toString(), !ChatTab.ALL.shows(type) ? 0 : type == ChatMessageType.CLAN_GIM_MESSAGE ? 3 : 2,
+				tabs);
 		}
 		assertFalse(ChatTab.ALL.shows(ChatMessageType.DIALOG));
 	}
@@ -65,12 +71,34 @@ public class ChatTabTest
 	@Test
 	public void findsTheTabUnderThePointerAtAnyScale()
 	{
-		ChatPanel panel = new ChatPanel(new GameSkin());
-		panel.setSize(ChatPanel.baseSize(6).width * 2, ChatPanel.baseSize(6).height * 2);
+		ChatPanel panel = new ChatPanel(new GameSkin(), room -> { });
+		panel.place(new Rectangle(0, 0, ChatPanel.baseSize(6).width * 2, ChatPanel.baseSize(6).height * 2), 2);
 		int bottom = panel.getHeight() - 5;
 		assertEquals(ChatTab.ALL, panel.tabAt(new Point(3, bottom)));
 		assertEquals(ChatTab.TRADE, panel.tabAt(new Point(panel.getWidth() - 3, bottom)));
 		assertEquals(ChatTab.PRIVATE, panel.tabAt(new Point(panel.getWidth() / 2, bottom)));
 		assertNull(panel.tabAt(new Point(3, panel.getHeight() - 45)));
+	}
+
+	@Test
+	public void groupIronmenHaveAGroupTabInsteadOfTrade()
+	{
+		assertEquals("Group", ChatTab.TRADE.label(true));
+		assertEquals("Trade", ChatTab.TRADE.label(false));
+		assertEquals("Clan", ChatTab.CLAN.label(true));
+	}
+
+	@Test
+	public void tabsTakeTwoRowsWhenNarrow()
+	{
+		List<Dimension> rooms = new ArrayList<>();
+		ChatPanel panel = new ChatPanel(new GameSkin(), rooms::add);
+		panel.place(new Rectangle(0, 0, 200, 200), 1);
+		assertEquals(Arrays.asList(new Dimension(200, 160)), rooms);
+		assertEquals(ChatTab.ALL, panel.tabAt(new Point(3, 165)));
+		assertEquals(ChatTab.PRIVATE, panel.tabAt(new Point(197, 165)));
+		assertEquals(ChatTab.CHANNEL, panel.tabAt(new Point(3, 195)));
+		assertEquals(ChatTab.TRADE, panel.tabAt(new Point(197, 195)));
+		assertNull(panel.tabAt(new Point(3, 155)));
 	}
 }

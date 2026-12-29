@@ -30,6 +30,7 @@ import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
 import com.pipwindows.window.Part;
 import com.pipwindows.window.ShowWhen;
+import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.image.BufferedImage;
 import javax.inject.Inject;
@@ -39,10 +40,10 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.ui.ClientUI;
 
@@ -51,6 +52,9 @@ import net.runelite.client.ui.ClientUI;
 public class ChatDisplay
 {
 	private static final String TAB_KEY = "chatTab";
+	/** A setting in the first release. It still decides the usual height, for people who had changed it. */
+	private static final String OLD_LINES_KEY = "chatLines";
+	private static final int USUAL_LINES = 6;
 	private static final long DRAW_INTERVAL_NANOS = 200_000_000L;
 
 	@Inject
@@ -80,6 +84,9 @@ public class ChatDisplay
 	/** The filter tab the user picked in the window. Remembered per character. */
 	private volatile ChatTab tab = ChatTab.ALL;
 
+	/** The unscaled room for messages, or null until the window has been laid out. */
+	private volatile Dimension room;
+
 	// Client thread only
 	private final NewMessages newMessages = new NewMessages();
 	private long lastDrawn;
@@ -91,9 +98,10 @@ public class ChatDisplay
 	{
 		SwingUtilities.invokeLater(() ->
 		{
-			panel = new ChatPanel(skin);
-			window.add(Part.CHAT, panel, ChatPanel.baseSize(config.chatLines()), highlighted -> { }, this::clicked);
-			applyConfig();
+			panel = new ChatPanel(skin, this::roomChanged);
+			Integer lines = configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LINES_KEY, Integer.class);
+			window.add(Part.CHAT, panel, ChatPanel.baseSize(lines == null ? USUAL_LINES : lines), ChatPanel.minSize(),
+				highlighted -> { }, this::clicked);
 		});
 		clientThread.invokeLater(this::restart);
 	}
@@ -117,9 +125,10 @@ public class ChatDisplay
 		ChatTab shown = tab;
 		boolean seenInGame = config.showWhen() == ShowWhen.UNFOCUSED && clientUi.isFocused();
 		setHasNew(newMessages.update(capture.newestId(shown), seenInGame, now));
-		if (!seenInGame)
+		Dimension size = room;
+		if (!seenInGame && size != null)
 		{
-			show(capture.draw(shown), shown);
+			show(capture.draw(shown, size), shown);
 		}
 	}
 
@@ -136,15 +145,6 @@ public class ChatDisplay
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
 		clientThread.invoke(this::restart);
-	}
-
-	@Subscribe
-	public void onConfigChanged(ConfigChanged event)
-	{
-		if (PipWindowsConfig.GROUP.equals(event.getGroup()))
-		{
-			SwingUtilities.invokeLater(this::applyConfig);
-		}
 	}
 
 	private void restart()
@@ -171,12 +171,15 @@ public class ChatDisplay
 
 	private void show(BufferedImage chat, ChatTab shown)
 	{
+		// 4 to 6 are the kinds of group ironman
+		int ironman = client.getVarbitValue(VarbitID.IRONMAN);
+		boolean inGroup = ironman >= 4 && ironman <= 6;
 		SwingUtilities.invokeLater(() ->
 		{
 			// Skip messages drawn just before the user picked another tab
 			if (panel != null && shown == tab)
 			{
-				panel.show(chat, shown);
+				panel.show(chat, shown, inGroup);
 			}
 		});
 	}
@@ -193,16 +196,18 @@ public class ChatDisplay
 		clientThread.invoke(() ->
 		{
 			newMessages.changeTab(System.nanoTime());
-			// Draw on the next tick rather than waiting
-			lastDrawn = System.nanoTime() - DRAW_INTERVAL_NANOS;
+			drawSoon();
 		});
 	}
 
-	private void applyConfig()
+	private void roomChanged(Dimension room)
 	{
-		if (panel != null)
-		{
-			window.setSize(Part.CHAT, ChatPanel.baseSize(config.chatLines()));
-		}
+		this.room = room;
+		clientThread.invoke(this::drawSoon);
 	}
-}
+
+	/** Draws on the next tick rather than waiting. */
+	private void drawSoon()
+	{
+		lastDrawn = System.nanoTime() - DRAW_INTERVAL_NANOS;
+	}}

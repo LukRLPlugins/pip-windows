@@ -33,21 +33,26 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
-/** Where each part sits, how big it is and whether it's shown. Unscaled, and free of Swing so it can be unit tested. */
+/** Where each part sits, how much room it has and whether it's shown. Unscaled, and free of Swing so it can be unit tested. */
 final class Layout
 {
 	static final int GAP = 4;
 	private static final int SNAP = 7;
-	private static final double MIN_SCALE = 0.5;
-	private static final double MAX_SCALE = 3;
+	private static final double MIN_OLD_SCALE = 0.5;
+	private static final double MAX_OLD_SCALE = 3;
 
 	private static final class Slot
 	{
 		private int x;
 		private int y;
-		private double scale = 1;
+		/** 0 until the part's usual size is known. */
+		private int width;
+		private int height;
+		/** How much bigger than usual to start, from a layout saved when parts were zoomed. */
+		private double oldScale = 1;
 		private boolean shown;
 	}
 
@@ -67,6 +72,26 @@ final class Layout
 	/** Reads a saved layout. Anything missing or unreadable keeps its default. */
 	static Layout load(String saved)
 	{
+		return load(saved, (slot, fields) ->
+		{
+			slot.width = Integer.parseInt(fields[3]);
+			slot.height = Integer.parseInt(fields[4]);
+			slot.shown = Boolean.parseBoolean(fields[5]);
+		});
+	}
+
+	/** Reads a layout from the first release, where parts were zoomed instead of given more room. */
+	static Layout loadOld(String saved)
+	{
+		return load(saved, (slot, fields) ->
+		{
+			slot.oldScale = Math.max(MIN_OLD_SCALE, Math.min(MAX_OLD_SCALE, Double.parseDouble(fields[3])));
+			slot.shown = Boolean.parseBoolean(fields[4]);
+		});
+	}
+
+	private static Layout load(String saved, BiConsumer<Slot, String[]> rest)
+	{
 		Layout layout = new Layout();
 		for (String entry : saved == null ? new String[0] : saved.split(";"))
 		{
@@ -76,8 +101,7 @@ final class Layout
 				Slot slot = new Slot();
 				slot.x = Integer.parseInt(fields[1]);
 				slot.y = Integer.parseInt(fields[2]);
-				slot.scale = clamp(Double.parseDouble(fields[3]));
-				slot.shown = Boolean.parseBoolean(fields[4]);
+				rest.accept(slot, fields);
 				layout.slots.put(Part.valueOf(fields[0]), slot);
 			}
 			catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e)
@@ -92,8 +116,22 @@ final class Layout
 	{
 		return slots.entrySet().stream()
 			.map(entry -> entry.getKey().name() + "," + entry.getValue().x + "," + entry.getValue().y + ","
-				+ entry.getValue().scale + "," + entry.getValue().shown)
+				+ entry.getValue().width + "," + entry.getValue().height + "," + entry.getValue().shown)
 			.collect(Collectors.joining(";"));
+	}
+
+	/** Gives a part its usual size if it has none yet, and at least its smallest. */
+	void fill(Part part, Dimension usual, Dimension min)
+	{
+		Slot slot = slots.get(part);
+		if (slot.width <= 0 || slot.height <= 0)
+		{
+			Dimension size = WindowGeometry.scaled(usual, slot.oldScale);
+			slot.width = size.width;
+			slot.height = size.height;
+		}
+		slot.width = Math.max(slot.width, min.width);
+		slot.height = Math.max(slot.height, min.height);
 	}
 
 	boolean isShown(Part part)
@@ -106,42 +144,38 @@ final class Layout
 		slots.get(part).shown = shown;
 	}
 
-	double scale(Part part)
-	{
-		return slots.get(part).scale;
-	}
-
-	void setScale(Part part, double scale)
-	{
-		slots.get(part).scale = clamp(scale);
-	}
-
 	void moveTo(Part part, Point at)
 	{
 		slots.get(part).x = at.x;
 		slots.get(part).y = at.y;
 	}
 
-	/** @param size the part's size before its own scale is applied */
-	Rectangle bounds(Part part, Dimension size)
+	Rectangle bounds(Part part)
 	{
 		Slot slot = slots.get(part);
-		return new Rectangle(new Point(slot.x, slot.y), WindowGeometry.scaled(size, slot.scale));
+		return new Rectangle(slot.x, slot.y, slot.width, slot.height);
+	}
+
+	void setBounds(Part part, Rectangle bounds)
+	{
+		moveTo(part, bounds.getLocation());
+		slots.get(part).width = bounds.width;
+		slots.get(part).height = bounds.height;
 	}
 
 	/** Lines a dragged part up with the canvas edge or the edges of other parts, if it's close to one. */
-	Point snap(Part dragged, Point at, Map<Part, Dimension> sizes)
+	Point snap(Part dragged, Point at)
 	{
-		Rectangle own = bounds(dragged, sizes.get(dragged));
+		Rectangle own = bounds(dragged);
 		List<Integer> lefts = new ArrayList<>();
 		List<Integer> tops = new ArrayList<>();
 		lefts.add(0);
 		tops.add(0);
-		for (Part part : shown(sizes))
+		for (Part part : shown())
 		{
 			if (part != dragged)
 			{
-				Rectangle other = bounds(part, sizes.get(part));
+				Rectangle other = bounds(part);
 				lefts.add(other.x);
 				lefts.add(other.x + other.width + GAP);
 				lefts.add(other.x + other.width - own.width);
@@ -176,15 +210,15 @@ final class Layout
 	 *
 	 * @param fixed the part that others make room for, or null to favour the ones nearest the top
 	 */
-	void settle(Part fixed, Map<Part, Dimension> sizes)
+	void settle(Part fixed)
 	{
-		List<Part> waiting = shown(sizes);
+		List<Part> waiting = shown();
 		waiting.sort(Comparator.comparing((Part part) -> part != fixed)
 			.thenComparing(part -> slots.get(part).y).thenComparing(part -> slots.get(part).x));
 		List<Rectangle> placed = new ArrayList<>();
 		for (Part part : waiting)
 		{
-			Rectangle bounds = bounds(part, sizes.get(part));
+			Rectangle bounds = bounds(part);
 			Rectangle blocker = blocker(bounds, placed);
 			// Each step moves the part past something, and only ever right or down, so this ends
 			while (blocker != null)
@@ -219,14 +253,8 @@ final class Layout
 		return placed.stream().filter(bounds::intersects).findFirst().orElse(null);
 	}
 
-	/** The shown parts that have a known size. */
-	private List<Part> shown(Map<Part, Dimension> sizes)
+	private List<Part> shown()
 	{
-		return slots.keySet().stream().filter(part -> isShown(part) && sizes.containsKey(part)).collect(Collectors.toList());
-	}
-
-	private static double clamp(double scale)
-	{
-		return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+		return slots.keySet().stream().filter(this::isShown).collect(Collectors.toList());
 	}
 }

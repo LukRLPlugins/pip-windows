@@ -29,28 +29,29 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
-import javax.swing.JPanel;
 import org.junit.Before;
 import org.junit.Test;
 
 public class CanvasTest
 {
-	private final JPanel inventory = new JPanel();
-	private final JPanel skill = new JPanel();
-	private final JPanel chat = new JPanel();
+	private final Panel inventory = new Panel();
+	private final Panel skill = new Panel();
+	private final Panel chat = new Panel();
 	private int saves;
+	private int scale = 1;
 	private Point clicked;
-	private final Canvas canvas = new Canvas(new GameSkin(), () -> saves++);
+	private final Canvas canvas = new Canvas(new GameSkin(), this::followWindow, () -> saves++);
 
 	@Before
 	public void addParts()
 	{
-		canvas.add(Part.INVENTORY, inventory, new Dimension(168, 284), at -> { });
-		canvas.add(Part.SKILL, skill, new Dimension(148, 52), at -> clicked = at);
-		canvas.add(Part.CHAT, chat, new Dimension(300, 120), at -> { });
+		canvas.add(Part.INVENTORY, inventory, new Dimension(168, 284), new Dimension(126, 122), at -> { });
+		canvas.add(Part.SKILL, skill, new Dimension(148, 52), new Dimension(148, 52), at -> clicked = at);
+		canvas.add(Part.CHAT, chat, new Dimension(300, 120), new Dimension(168, 84), at -> { });
 		fit(1);
 	}
 
@@ -67,37 +68,93 @@ public class CanvasTest
 	@Test
 	public void draggingAPartMovesItAndSaves()
 	{
-		canvas.setArranging(true);
+		canvas.setEditing(true);
 		fit(2);
 		assertTrue(canvas.press(new Point(20, 600)));
-		canvas.drag(new Point(364, 24));
+		canvas.drag(344, -576);
 		canvas.release();
 		assertEquals(1, saves);
 
-		canvas.setArranging(false);
+		canvas.setEditing(false);
 		fit(1);
 		assertEquals(new Rectangle(172, 0, 148, 52), skill.getBounds());
 		assertEquals(new Dimension(320, 284), canvas.baseSize());
 	}
 
 	@Test
-	public void draggingTheCornerResizesOnlyThatPart()
+	public void draggingTheWindowsRightEdgeGivesTheWidestPartMoreRoom()
 	{
-		canvas.setArranging(true);
-		fit(1);
-		assertTrue(canvas.press(new Point(146, 338)));
-		canvas.drag(new Point(220, 338));
+		canvas.setShown(Part.CHAT, true);
+		fit(2);
+		assertEquals(Cursor.E_RESIZE_CURSOR, canvas.hover(new Point(599, 100)));
+		assertTrue(canvas.press(new Point(599, 100)));
+		canvas.drag(200, 0);
+		assertFalse(canvas.isLeftMoving());
 		canvas.release();
-		canvas.setArranging(false);
-		fit(1);
-		assertEquals(new Dimension(222, 78), skill.getSize());
-		assertEquals(new Dimension(168, 284), inventory.getSize());
+		assertEquals(new Dimension(400, 464), canvas.baseSize());
+		fit(2);
+		assertEquals(new Dimension(800, 240), chat.getSize());
+		assertEquals(new Dimension(400, 120), chat.area());
+		assertEquals(new Dimension(168, 284), inventory.area());
+		assertEquals(1, saves);
 	}
 
 	@Test
-	public void partsCannotBeDraggedUntilArranging()
+	public void draggingTheLeftEdgeHoldsTheRightStill()
 	{
-		assertFalse(canvas.press(new Point(20, 300)));
+		assertEquals(Cursor.W_RESIZE_CURSOR, canvas.hover(new Point(0, 100)));
+		assertTrue(canvas.press(new Point(0, 100)));
+		canvas.drag(-50, 0);
+		assertTrue(canvas.isLeftMoving());
+		assertEquals(new Dimension(218, 340), canvas.baseSize());
+		assertEquals(0, inventory.getX());
+		assertEquals(198, skill.getWidth());
+		canvas.release();
+		assertFalse(canvas.isLeftMoving());
+		assertEquals(new Dimension(218, 340), canvas.baseSize());
+	}
+
+	@Test
+	public void draggingACornerResizesBothWays()
+	{
+		canvas.setShown(Part.CHAT, true);
+		fit(1);
+		assertEquals(Cursor.SE_RESIZE_CURSOR, canvas.hover(new Point(292, 458)));
+		assertTrue(canvas.press(new Point(292, 458)));
+		canvas.drag(30, 40);
+		canvas.release();
+		fit(1);
+		assertEquals(new Dimension(330, 160), chat.area());
+	}
+
+	@Test
+	public void draggingBetweenPartsPushesTheNextOneDown()
+	{
+		canvas.setEditing(true);
+		fit(1);
+		assertEquals(Cursor.S_RESIZE_CURSOR, canvas.hover(new Point(60, 286)));
+		assertTrue(canvas.press(new Point(60, 286)));
+		canvas.drag(0, 36);
+		canvas.release();
+		canvas.setEditing(false);
+		fit(1);
+		assertEquals(new Dimension(168, 320), inventory.area());
+		assertEquals(new Rectangle(0, 324, 148, 52), skill.getBounds());
+	}
+
+	@Test
+	public void theTopEdgeIsAboveTheTitle()
+	{
+		assertEquals(Cursor.N_RESIZE_CURSOR, canvas.hover(new Point(80, -24)));
+		assertEquals(Cursor.MOVE_CURSOR, canvas.hover(new Point(80, -10)));
+	}
+
+	@Test
+	public void partsCannotBeMovedOrResizedUntilEditing()
+	{
+		assertEquals(Cursor.MOVE_CURSOR, canvas.hover(new Point(60, 286)));
+		assertFalse(canvas.press(new Point(60, 286)));
+		assertFalse(canvas.press(new Point(20, 310)));
 	}
 
 	@Test
@@ -121,18 +178,28 @@ public class CanvasTest
 	@Test
 	public void addingPartsKeepsASavedLayout()
 	{
-		Canvas later = new Canvas(new GameSkin(), () -> { });
-		String saved = "INVENTORY,152,0,1.0,true;SKILL,0,0,1.0,true;CHAT,0,288,1.0,true";
+		Canvas later = new Canvas(new GameSkin(), () -> { }, () -> { });
+		String saved = "INVENTORY,152,0,168,284,true;SKILL,0,0,148,52,true;CHAT,0,288,300,120,true";
 		later.setLayout(Layout.load(saved));
-		later.add(Part.INVENTORY, new JPanel(), new Dimension(168, 284), at -> { });
-		later.add(Part.SKILL, new JPanel(), new Dimension(148, 52), at -> { });
-		later.add(Part.CHAT, new JPanel(), new Dimension(300, 120), at -> { });
+		later.add(Part.INVENTORY, new Panel(), new Dimension(168, 284), new Dimension(126, 122), at -> { });
+		later.add(Part.SKILL, new Panel(), new Dimension(148, 52), new Dimension(148, 52), at -> { });
+		later.add(Part.CHAT, new Panel(), new Dimension(300, 120), new Dimension(168, 84), at -> { });
 		assertEquals(saved, later.currentLayout().save());
 	}
 
 	private void fit(int scale)
 	{
+		this.scale = scale;
 		canvas.setSize(canvas.baseSize().width * scale, canvas.baseSize().height * scale);
 		canvas.doLayout();
+	}
+
+	private void followWindow()
+	{
+		fit(scale);
+	}
+
+	private static class Panel extends PartPanel
+	{
 	}
 }
