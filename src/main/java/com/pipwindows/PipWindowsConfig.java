@@ -26,11 +26,14 @@
 package com.pipwindows;
 
 import com.pipwindows.inventory.InventoryStyle;
+import com.pipwindows.skill.WatchedSkill;
+import com.pipwindows.window.FlashStyle;
 import com.pipwindows.window.ShowWhen;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Notification;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
 
@@ -39,12 +42,30 @@ public interface PipWindowsConfig extends Config
 {
 	String GROUP = "pipwindows";
 
+	@ConfigItem(
+		keyName = "showCharacterName",
+		name = "Show character name",
+		description = "Show which character each window belongs to, for when you have several clients open",
+		position = 0
+	)
+	default boolean showCharacterName()
+	{
+		return true;
+	}
+
 	@ConfigSection(
 		name = "Inventory window",
 		description = "A window showing your inventory",
-		position = 0
+		position = 1
 	)
 	String INVENTORY = "inventory";
+
+	@ConfigSection(
+		name = "Skill watch window",
+		description = "A window that tells you when you stop training a skill",
+		position = 2
+	)
+	String SKILL = "skill";
 
 	@ConfigItem(
 		keyName = "inventoryEnabled",
@@ -105,6 +126,121 @@ public interface PipWindowsConfig extends Config
 		position = 4
 	)
 	default int inventoryOpacity()
+	{
+		return 100;
+	}
+
+	@ConfigItem(
+		keyName = "inventoryFlash",
+		name = "Flash when full",
+		description = "Highlight the window when your inventory fills while RuneLite isn't focused."
+			+ "<br>Stops when you click the window, return to RuneLite or free up a slot",
+		section = INVENTORY,
+		position = 5
+	)
+	default FlashStyle inventoryFlash()
+	{
+		return FlashStyle.SLOW;
+	}
+
+	@ConfigItem(
+		keyName = "inventoryFullNotification",
+		name = "Notify when full",
+		description = "Send a RuneLite notification when your inventory fills",
+		section = INVENTORY,
+		position = 6
+	)
+	default Notification inventoryFullNotification()
+	{
+		return Notification.ON;
+	}
+
+	@ConfigItem(
+		keyName = "inventoryNearlyFullNotification",
+		name = "Notify when nearly full",
+		description = "Send a RuneLite notification when your inventory reaches the 'Nearly full at' number",
+		section = INVENTORY,
+		position = 7
+	)
+	default Notification inventoryNearlyFullNotification()
+	{
+		return Notification.OFF;
+	}
+
+	@ConfigItem(
+		keyName = "skillWatched",
+		name = "Skill",
+		description = "The skill to watch. Pick one to open the window",
+		section = SKILL,
+		position = 0
+	)
+	default WatchedSkill skillWatched()
+	{
+		return WatchedSkill.OFF;
+	}
+
+	@ConfigItem(
+		keyName = "skillShowWhen",
+		name = "Show",
+		description = "Show the window all the time, or only while RuneLite isn't the focused window",
+		section = SKILL,
+		position = 1
+	)
+	default ShowWhen skillShowWhen()
+	{
+		return ShowWhen.ALWAYS;
+	}
+
+	@Range(min = 1, max = 60)
+	@Units(Units.SECONDS)
+	@ConfigItem(
+		keyName = "skillIdleDelay",
+		name = "Idle after",
+		description = "How long to wait after your last action before alerting. Raise it if you get false alerts",
+		section = SKILL,
+		position = 2
+	)
+	default int skillIdleDelay()
+	{
+		return 3;
+	}
+
+	@ConfigItem(
+		keyName = "skillFlash",
+		name = "Flash when idle",
+		description = "Highlight the window when you stop while RuneLite isn't focused."
+			+ "<br>Stops when you click the window, return to RuneLite or start again",
+		section = SKILL,
+		position = 3
+	)
+	default FlashStyle skillFlash()
+	{
+		return FlashStyle.SLOW;
+	}
+
+	@ConfigItem(
+		keyName = "skillIdleNotification",
+		name = "Notify when idle",
+		description = "Send a RuneLite notification when you stop."
+			+ "<br>Skipped if you stopped because of a full inventory and 'Notify when full' covers it",
+		section = SKILL,
+		position = 4
+	)
+	default Notification skillIdleNotification()
+	{
+		return Notification.ON;
+	}
+
+	@Range(min = 20, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "skillOpacity",
+		name = "Opacity",
+		description = "How solid the window is",
+		section = SKILL,
+		position = 5
+	)
+	default int skillOpacity()
 	{
 		return 100;
 	}

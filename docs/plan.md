@@ -34,10 +34,10 @@ and an optional flashing border around the monitor edge.
 
 ## Build order
 - [x] Repo setup
-- [ ] Prototype: window shell and basic inventory. To confirm in-game: stays on top, and keeps updating while RuneLite
-  is covered or minimized
-- [ ] Inventory alerts
-- [ ] Skill watch: Woodcutting, Mining and Fishing first, then the other five
+- [x] Prototype: window shell and basic inventory. Confirmed in-game 2026-12-28: keeps updating while RuneLite is
+  minimized
+- [ ] Inventory alerts (built, needs an in-game test)
+- [ ] Skill watch for the first eight skills (built, needs an in-game test)
 - [ ] Sidebar panel, screenshots, icon
 - [ ] v1 Hub submission
 - [ ] Game view (v1.1), with a frame-rate limit

@@ -31,14 +31,19 @@ import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.MouseInfo;
+import java.awt.PointerInfo;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JWindow;
 import javax.swing.SwingUtilities;
@@ -53,28 +58,53 @@ public class PipWindow
 
 	private final JWindow window = new JWindow();
 	private final BiConsumer<Point, Double> onMoved;
+	private final Supplier<Point> pointer;
+	private final int defaultLeft;
 	private Dimension baseSize;
 	private double scale;
+	private Runnable onClicked = () -> { };
 
 	/**
+	 * @param defaultLeft how far left of the screen corner to open when there's no saved location
 	 * @param onMoved called with the new location and scale when the user finishes moving or resizing
 	 */
 	public PipWindow(JComponent content, Dimension baseSize, Point savedLocation, double savedScale,
-		BiConsumer<Point, Double> onMoved)
+		int defaultLeft, BiConsumer<Point, Double> onMoved)
 	{
+		this(content, baseSize, savedLocation, savedScale, defaultLeft, onMoved, PipWindow::pointerLocation);
+	}
+
+	PipWindow(JComponent content, Dimension baseSize, Point savedLocation, double savedScale,
+		int defaultLeft, BiConsumer<Point, Double> onMoved, Supplier<Point> pointer)
+	{
+		this.pointer = pointer;
 		this.baseSize = baseSize;
-		this.scale = WindowGeometry.clampScale(savedScale);
+		this.defaultLeft = defaultLeft;
 		this.onMoved = onMoved;
 
 		window.setFocusableWindowState(false);
 		window.setAlwaysOnTop(true);
 		window.setContentPane(content);
-		window.setSize(WindowGeometry.scaled(baseSize, scale));
-		window.setLocation(WindowGeometry.place(savedLocation, window.getSize(), usableScreens()));
+		restore(savedLocation, savedScale);
 
 		DragListener drag = new DragListener();
 		content.addMouseListener(drag);
 		content.addMouseMotionListener(drag);
+	}
+
+	/** Moves to a saved location and scale, or the default place if the location is null or off-screen. */
+	public final void restore(Point savedLocation, double savedScale)
+	{
+		scale = WindowGeometry.clampScale(savedScale);
+		Dimension size = WindowGeometry.scaled(baseSize, scale);
+		window.setBounds(new Rectangle(WindowGeometry.place(savedLocation, size, defaultLeft, usableScreens()), size));
+		window.validate();
+	}
+
+	/** Sets what happens when the user clicks the window without dragging it. */
+	public void setOnClicked(Runnable onClicked)
+	{
+		this.onClicked = onClicked;
 	}
 
 	public void setVisible(boolean visible)
@@ -127,22 +157,52 @@ public class PipWindow
 			bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom);
 	}
 
+	private static Rectangle keepOffScalingBoundary(Rectangle bounds, Point pointer)
+	{
+		Rectangle pointerScreen = null;
+		Set<Double> scalings = new HashSet<>();
+		for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices())
+		{
+			GraphicsConfiguration configuration = device.getDefaultConfiguration();
+			scalings.add(configuration.getDefaultTransform().getScaleX());
+			if (configuration.getBounds().contains(pointer))
+			{
+				pointerScreen = configuration.getBounds();
+			}
+		}
+		return scalings.size() > 1 && pointerScreen != null ? WindowGeometry.inside(bounds, pointerScreen) : bounds;
+	}
+
+	/** The pointer in the coordinates of the screen it's on, or null if there's no pointer. */
+	private static Point pointerLocation()
+	{
+		PointerInfo info = MouseInfo.getPointerInfo();
+		return info == null ? null : info.getLocation();
+	}
+
+	/**
+	 * Screens with different scaling (e.g. 150% and 100%) each have their own coordinates, and Java enlarges or
+	 * shrinks a window that crosses between them. So this works from the pointer's own screen instead of
+	 * the mouse event's coordinates, sets the size again with every move, and never leaves a window
+	 * sitting across two such screens.
+	 */
 	private class DragListener extends MouseAdapter
 	{
 		private Point pressedAt;
-		private Point startLocation;
+		private Point grabbedAt;
 		private int startWidth;
 		private boolean resizing;
 
 		@Override
 		public void mousePressed(MouseEvent e)
 		{
-			if (!SwingUtilities.isLeftMouseButton(e))
+			Point at = pointer.get();
+			if (!SwingUtilities.isLeftMouseButton(e) || at == null)
 			{
 				return;
 			}
-			pressedAt = e.getLocationOnScreen();
-			startLocation = window.getLocation();
+			pressedAt = at;
+			grabbedAt = e.getPoint();
 			startWidth = window.getWidth();
 			resizing = inGrip(e);
 		}
@@ -150,29 +210,41 @@ public class PipWindow
 		@Override
 		public void mouseDragged(MouseEvent e)
 		{
-			if (pressedAt == null)
+			Point at = pointer.get();
+			if (pressedAt == null || at == null)
 			{
 				return;
 			}
-			int dx = e.getXOnScreen() - pressedAt.x;
-			int dy = e.getYOnScreen() - pressedAt.y;
-			if (resizing)
+			if (!resizing)
 			{
-				scale = WindowGeometry.clampScale((startWidth + dx) / (double) baseSize.width);
+				moveTo(at);
+			}
+			else if (window.getGraphicsConfiguration().getBounds().contains(at))
+			{
+				scale = WindowGeometry.clampScale((startWidth + at.x - pressedAt.x) / (double) baseSize.width);
 				window.setSize(WindowGeometry.scaled(baseSize, scale));
 				window.validate();
-			}
-			else
-			{
-				window.setLocation(startLocation.x + dx, startLocation.y + dy);
 			}
 		}
 
 		@Override
 		public void mouseReleased(MouseEvent e)
 		{
-			if (pressedAt != null && !pressedAt.equals(e.getLocationOnScreen()))
+			if (pressedAt == null || !SwingUtilities.isLeftMouseButton(e))
 			{
+				return;
+			}
+			Point at = pointer.get();
+			if (pressedAt.equals(at))
+			{
+				onClicked.run();
+			}
+			else
+			{
+				if (!resizing && at != null)
+				{
+					moveTo(at);
+				}
 				onMoved.accept(window.getLocation(), scale);
 			}
 			pressedAt = null;
@@ -183,6 +255,14 @@ public class PipWindow
 		{
 			e.getComponent().setCursor(Cursor.getPredefinedCursor(
 				inGrip(e) ? Cursor.SE_RESIZE_CURSOR : Cursor.MOVE_CURSOR));
+		}
+
+		private void moveTo(Point at)
+		{
+			Rectangle bounds = new Rectangle(new Point(at.x - grabbedAt.x, at.y - grabbedAt.y),
+				WindowGeometry.scaled(baseSize, scale));
+			window.setBounds(keepOffScalingBoundary(bounds, at));
+			window.validate();
 		}
 
 		private boolean inGrip(MouseEvent e)

@@ -27,6 +27,7 @@ package com.pipwindows;
 
 import com.google.inject.Provides;
 import com.pipwindows.inventory.InventoryDisplay;
+import com.pipwindows.skill.SkillDisplay;
 import javax.inject.Inject;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -44,13 +45,22 @@ public class PipWindowsPlugin extends Plugin
 	private EventBus eventBus;
 
 	@Inject
+	private CharacterName characterName;
+
+	@Inject
 	private InventoryDisplay inventoryDisplay;
+
+	@Inject
+	private SkillDisplay skillDisplay;
 
 	@Override
 	protected void startUp()
 	{
+		eventBus.register(characterName);
 		inventoryDisplay.startUp();
 		eventBus.register(inventoryDisplay);
+		skillDisplay.startUp();
+		eventBus.register(skillDisplay);
 	}
 
 	@Override
@@ -58,6 +68,9 @@ public class PipWindowsPlugin extends Plugin
 	{
 		eventBus.unregister(inventoryDisplay);
 		inventoryDisplay.shutDown();
+		eventBus.unregister(skillDisplay);
+		skillDisplay.shutDown();
+		eventBus.unregister(characterName);
 	}
 
 	@Provides

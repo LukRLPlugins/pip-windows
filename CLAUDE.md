@@ -18,8 +18,10 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 
 ## Architecture
 - `window/`: `PipWindow`, the shared always-on-top window. It must never take focus or send input to the game.
-- `inventory/` and future displays: one package each. Read game state on the client thread, build an unchanging
+- `window/DisplayWindow`: wraps `PipWindow` with a position saved per character (RuneLite RS profile), show/hide, flashing and the character name bar. Every display uses it.
+- `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
+- `skill/WatchedSkill`: animations per skill, from gameval constants. Never let users enter IDs, and never add Agility.
 - Config group `pipwindows`; keys are prefixed with the display name and permanent once released.
 
 ## Style

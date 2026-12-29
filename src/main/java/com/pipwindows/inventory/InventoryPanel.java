@@ -50,10 +50,12 @@ class InventoryPanel extends JComponent
 	private static final Dimension GRID_SIZE = new Dimension(
 		COLUMNS * SLOT_WIDTH + PADDING * 2, HEADER + ROWS * SLOT_HEIGHT + PADDING);
 	private static final Dimension COUNT_SIZE = new Dimension(96, 44);
+	private static final Color HIGHLIGHT = new Color(150, 20, 20);
 
 	private InventorySnapshot snapshot = InventorySnapshot.EMPTY;
 	private InventoryStyle style = InventoryStyle.GRID;
 	private int warnAt = InventorySnapshot.SLOTS;
+	private boolean highlighted;
 
 	static Dimension baseSize(InventoryStyle style)
 	{
@@ -73,6 +75,12 @@ class InventoryPanel extends JComponent
 		repaint();
 	}
 
+	void setHighlighted(boolean highlighted)
+	{
+		this.highlighted = highlighted;
+		repaint();
+	}
+
 	@Override
 	protected void paintComponent(Graphics graphics)
 	{
@@ -83,10 +91,11 @@ class InventoryPanel extends JComponent
 			g.scale(getWidth() / (double) base.width, getHeight() / (double) base.height);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-			g.setColor(ColorScheme.DARKER_GRAY_COLOR);
+			g.setColor(highlighted ? HIGHLIGHT : ColorScheme.DARKER_GRAY_COLOR);
 			g.fillRect(0, 0, base.width, base.height);
 
-			Color accent = accent(snapshot.fill(warnAt));
+			// Red text would be hard to read on the red highlight
+			Color accent = highlighted ? Color.WHITE : accent(snapshot.fill(warnAt));
 			String count = snapshot.used() + "/" + InventorySnapshot.SLOTS;
 			if (style == InventoryStyle.GRID)
 			{

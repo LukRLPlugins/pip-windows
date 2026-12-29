@@ -25,15 +25,15 @@
  */
 package com.pipwindows.inventory;
 
+import com.pipwindows.CharacterName;
+import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
-import com.pipwindows.window.PipWindow;
-import com.pipwindows.window.ShowWhen;
-import java.awt.Point;
+import com.pipwindows.inventory.InventorySnapshot.Fill;
+import com.pipwindows.window.DisplayWindow;
 import java.awt.image.BufferedImage;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
@@ -41,21 +41,21 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ClientUI;
 import net.runelite.client.util.AsyncBufferedImage;
 
-/** Reads the inventory on the client thread and shows it in a {@link PipWindow} on the Swing thread. */
+/** Reads the inventory on the client thread and shows it in a {@link DisplayWindow} on the Swing thread. */
 @Singleton
 public class InventoryDisplay
 {
-	private static final String LOCATION_KEY = "inventoryLocation";
-	private static final String SCALE_KEY = "inventoryScale";
-	private static final int VISIBILITY_CHECK_MS = 200;
+	private static final String KEY_PREFIX = "inventory";
 
 	@Inject
 	private Client client;
@@ -70,24 +70,33 @@ public class InventoryDisplay
 	private ItemManager itemManager;
 
 	@Inject
+	private Notifier notifier;
+
+	@Inject
 	private ConfigManager configManager;
 
 	@Inject
 	private PipWindowsConfig config;
 
+	@Inject
+	private CharacterName characterName;
+
 	private volatile boolean loggedIn;
 
+	// Client thread only
+	private final FillAlert fillAlert = new FillAlert();
+
 	// Swing thread only
-	private PipWindow window;
+	private DisplayWindow window;
 	private InventoryPanel panel;
-	private Timer visibilityTimer;
 
 	public void startUp()
 	{
 		SwingUtilities.invokeLater(this::openWindow);
 		clientThread.invokeLater(() ->
 		{
-			loggedIn = isInGame(client.getGameState());
+			loggedIn = GameStates.isInGame(client.getGameState());
+			fillAlert.reset();
 			readInventory(client.getItemContainer(InventoryID.INV));
 		});
 	}
@@ -96,9 +105,7 @@ public class InventoryDisplay
 	{
 		SwingUtilities.invokeLater(() ->
 		{
-			visibilityTimer.stop();
 			window.dispose();
-			visibilityTimer = null;
 			window = null;
 			panel = null;
 		});
@@ -116,30 +123,35 @@ public class InventoryDisplay
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		loggedIn = isInGame(event.getGameState());
+		loggedIn = GameStates.isInGame(event.getGameState());
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
+			fillAlert.reset();
 			// Don't show the last account's items while the next one logs in
 			show(InventorySnapshot.EMPTY);
 		}
 	}
 
 	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if (window != null)
+			{
+				window.restoreBounds();
+			}
+		});
+	}
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (PipWindowsConfig.GROUP.equals(event.getGroup())
-			&& !LOCATION_KEY.equals(event.getKey())
-			&& !SCALE_KEY.equals(event.getKey()))
+			&& !DisplayWindow.isPositionKey(event.getKey()))
 		{
 			SwingUtilities.invokeLater(this::applyConfig);
 		}
-	}
-
-	private static boolean isInGame(GameState state)
-	{
-		// Loading and hopping are brief, so keep the window up instead of blinking it
-		return state == GameState.LOGGED_IN || state == GameState.LOADING
-			|| state == GameState.HOPPING || state == GameState.CONNECTION_LOST;
 	}
 
 	private void readInventory(ItemContainer container)
@@ -164,7 +176,34 @@ public class InventoryDisplay
 			image.onLoaded(this::repaint);
 			images[slot] = image;
 		}
-		show(new InventorySnapshot(images));
+		InventorySnapshot snapshot = new InventorySnapshot(images);
+		show(snapshot);
+		alert(fillAlert.update(snapshot.used(), config.inventoryWarnAt()));
+	}
+
+	private void alert(Fill reached)
+	{
+		if (!config.inventoryEnabled())
+		{
+			return;
+		}
+		if (reached == Fill.FULL)
+		{
+			notifier.notify(config.inventoryFullNotification(), "Your inventory is full");
+			SwingUtilities.invokeLater(this::startFlashing);
+		}
+		else if (reached == Fill.NEARLY_FULL)
+		{
+			notifier.notify(config.inventoryNearlyFullNotification(), "Your inventory is nearly full");
+		}
+	}
+
+	private void startFlashing()
+	{
+		if (window != null)
+		{
+			window.flash();
+		}
 	}
 
 	private void show(InventorySnapshot snapshot)
@@ -174,6 +213,10 @@ public class InventoryDisplay
 			if (panel != null)
 			{
 				panel.setSnapshot(snapshot);
+				if (snapshot.used() < InventorySnapshot.SLOTS)
+				{
+					window.stopFlashing();
+				}
 			}
 		});
 	}
@@ -191,38 +234,20 @@ public class InventoryDisplay
 
 	private void openWindow()
 	{
-		Point location = configManager.getConfiguration(PipWindowsConfig.GROUP, LOCATION_KEY, Point.class);
-		Double scale = configManager.getConfiguration(PipWindowsConfig.GROUP, SCALE_KEY, Double.class);
 		panel = new InventoryPanel();
-		window = new PipWindow(panel, InventoryPanel.baseSize(config.inventoryStyle()), location,
-			scale == null ? 1 : scale, this::saveBounds);
-		// A Swing timer rather than game ticks, so the window still reacts if the client stops drawing
-		visibilityTimer = new Timer(VISIBILITY_CHECK_MS, e -> updateVisibility());
-		visibilityTimer.start();
+		window = new DisplayWindow(configManager, clientUi, KEY_PREFIX, panel,
+			InventoryPanel.baseSize(config.inventoryStyle()), 0, () -> loggedIn && config.inventoryEnabled(),
+			characterName::get, panel::setHighlighted);
 		applyConfig();
 	}
 
 	private void applyConfig()
 	{
-		if (window == null)
+		if (window != null)
 		{
-			return;
+			panel.configure(config.inventoryStyle(), config.inventoryWarnAt());
+			window.configure(InventoryPanel.baseSize(config.inventoryStyle()), config.showCharacterName(),
+				config.inventoryOpacity(), config.inventoryShowWhen(), config.inventoryFlash());
 		}
-		panel.configure(config.inventoryStyle(), config.inventoryWarnAt());
-		window.setBaseSize(InventoryPanel.baseSize(config.inventoryStyle()));
-		window.setOpacity(config.inventoryOpacity());
-		updateVisibility();
-	}
-
-	private void updateVisibility()
-	{
-		window.setVisible(loggedIn && config.inventoryEnabled()
-			&& (config.inventoryShowWhen() == ShowWhen.ALWAYS || !clientUi.isFocused()));
-	}
-
-	private void saveBounds(Point location, double scale)
-	{
-		configManager.setConfiguration(PipWindowsConfig.GROUP, LOCATION_KEY, location);
-		configManager.setConfiguration(PipWindowsConfig.GROUP, SCALE_KEY, scale);
 	}
 }

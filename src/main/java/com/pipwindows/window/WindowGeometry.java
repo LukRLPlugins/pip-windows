@@ -52,11 +52,19 @@ final class WindowGeometry
 		return new Dimension((int) Math.round(base.width * scale), (int) Math.round(base.height * scale));
 	}
 
+	/** Moves a window the shortest distance that puts it fully on the screen, favouring its top left corner. */
+	static Rectangle inside(Rectangle window, Rectangle screen)
+	{
+		int x = Math.max(screen.x, Math.min(window.x, screen.x + screen.width - window.width));
+		int y = Math.max(screen.y, Math.min(window.y, screen.y + screen.height - window.height));
+		return new Rectangle(x, y, window.width, window.height);
+	}
+
 	/**
 	 * Returns the saved location if enough of the window would be on a screen to grab it, otherwise the
-	 * bottom right corner of the first screen (e.g. after a monitor is unplugged).
+	 * bottom right corner of the first screen (e.g. after a monitor is unplugged), moved left by defaultLeft.
 	 */
-	static Point place(Point saved, Dimension size, List<Rectangle> screens)
+	static Point place(Point saved, Dimension size, int defaultLeft, List<Rectangle> screens)
 	{
 		if (saved != null)
 		{
@@ -73,7 +81,7 @@ final class WindowGeometry
 
 		Rectangle first = screens.get(0);
 		return new Point(
-			first.x + first.width - size.width - DEFAULT_MARGIN,
+			first.x + first.width - size.width - DEFAULT_MARGIN - defaultLeft,
 			first.y + first.height - size.height - DEFAULT_MARGIN);
 	}
 }

@@ -8,14 +8,26 @@ on it while doing something else.
 ## Inventory window
 - Shows every item, or just the number of used slots.
 - Turns orange when nearly full (you choose the number) and red when full.
-- Drag it to move it; drag the bottom right corner to resize it. Its position and size are remembered.
+- Flashes when your inventory fills while RuneLite isn't focused (slow flash, solid colour or off). It stops when you
+  click the window, return to RuneLite or free up a slot.
+- Sends a RuneLite notification when full and, if you turn it on, when nearly full.
+- Drag it to move it; drag the bottom right corner to resize it. Its position and size are remembered for each
+  character.
 - Can stay up all the time, or appear only while RuneLite isn't the focused window.
+
+## Skill watch window
+- Pick a skill in the settings and a small window shows whether you're active or idle, for how long, and the XP gained.
+- It waits until you start, then flashes and sends a RuneLite notification when you stop.
+- "Idle after" sets how long to wait first (3 seconds by default); raise it if you get false alerts.
+- Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
+
+Each window has your character's name at the top, so you can tell them apart with several clients open. Turn it off with
+"Show character name".
 
 The windows are display-only: they never send input to the game or change which window is focused.
 
 ## Planned
-- **Alerts:** a flashing window and RuneLite notifications when your inventory fills.
-- **Skill watch:** pick a skill and get alerted when you stop doing it.
+- **More skills** for skill watch.
 - **Game view:** the live game, or just part of it.
 
 See [docs/plan.md](docs/plan.md) for details.

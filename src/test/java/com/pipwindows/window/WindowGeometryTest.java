@@ -46,17 +46,18 @@ public class WindowGeometryTest
 	public void keepsSavedLocationOnAnyScreen()
 	{
 		List<Rectangle> screens = Arrays.asList(MAIN, LEFT);
-		assertEquals(new Point(50, 60), WindowGeometry.place(new Point(50, 60), SIZE, screens));
-		assertEquals(new Point(-1000, 60), WindowGeometry.place(new Point(-1000, 60), SIZE, screens));
+		assertEquals(new Point(50, 60), WindowGeometry.place(new Point(50, 60), SIZE, 0, screens));
+		assertEquals(new Point(-1000, 60), WindowGeometry.place(new Point(-1000, 60), SIZE, 0, screens));
 	}
 
 	@Test
 	public void movesToDefaultWhenUnsavedOrOffScreen()
 	{
 		List<Rectangle> screens = Collections.singletonList(MAIN);
-		assertEquals(DEFAULT, WindowGeometry.place(null, SIZE, screens));
-		assertEquals(DEFAULT, WindowGeometry.place(new Point(-1000, 60), SIZE, screens));
-		assertEquals(DEFAULT, WindowGeometry.place(new Point(1915, 60), SIZE, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(null, SIZE, 0, screens));
+		assertEquals(new Point(DEFAULT.x - 190, DEFAULT.y), WindowGeometry.place(null, SIZE, 190, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(new Point(-1000, 60), SIZE, 0, screens));
+		assertEquals(DEFAULT, WindowGeometry.place(new Point(1915, 60), SIZE, 0, screens));
 	}
 
 	@Test
@@ -65,5 +66,17 @@ public class WindowGeometryTest
 		assertEquals(0.5, WindowGeometry.clampScale(-3), 0);
 		assertEquals(4, WindowGeometry.clampScale(99), 0);
 		assertEquals(new Dimension(270, 420), WindowGeometry.scaled(SIZE, 1.5));
+	}
+
+	@Test
+	public void insideOnlyMovesWindowsThatStickOut()
+	{
+		Rectangle screen = new Rectangle(-3840, -443, 2560, 1440);
+		assertEquals(new Rectangle(-2000, 100, 160, 78),
+			WindowGeometry.inside(new Rectangle(-2000, 100, 160, 78), screen));
+		assertEquals(new Rectangle(-1440, 919, 160, 78),
+			WindowGeometry.inside(new Rectangle(-1290, 990, 160, 78), screen));
+		assertEquals(new Rectangle(-3840, -443, 160, 78),
+			WindowGeometry.inside(new Rectangle(-3900, -500, 160, 78), screen));
 	}
 }
