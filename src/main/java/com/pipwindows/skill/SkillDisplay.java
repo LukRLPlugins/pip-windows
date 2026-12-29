@@ -26,20 +26,20 @@
 package com.pipwindows.skill;
 
 import com.pipwindows.PipWindowsConfig;
+import com.pipwindows.link.SkillStatus;
 import com.pipwindows.skill.SkillSession.State;
 import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
 import com.pipwindows.window.Part;
 import java.awt.Point;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
+import lombok.Getter;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -92,6 +92,10 @@ public class SkillDisplay
 
 	/** What the user picked in the window, which may be AUTO. Remembered per character. */
 	private volatile WatchedSkill choice = WatchedSkill.AUTO;
+
+	/** For other clients. */
+	@Getter
+	private volatile SkillStatus status;
 
 	// Client thread only
 	private final Map<WatchedSkill, SkillSession> sessions = new EnumMap<>(WatchedSkill.class);
@@ -199,13 +203,20 @@ public class SkillDisplay
 		{
 			return;
 		}
-		List<String> names = new ArrayList<>();
+		window.openList(Part.SKILL, panel.nameBottom(), WatchedSkill.names(), choice.ordinal(),
+			picked -> choose(WatchedSkill.values()[picked]));
+	}
+
+	/** Watches the skill with this name, picked in another client's window. */
+	public void choose(String name)
+	{
 		for (WatchedSkill skill : WatchedSkill.values())
 		{
-			names.add(skill.toString());
+			if (skill.name().equals(name))
+			{
+				choose(skill);
+			}
 		}
-		window.openList(Part.SKILL, panel.nameBottom(), names, choice.ordinal(),
-			picked -> choose(WatchedSkill.values()[picked]));
 	}
 
 	private void choose(WatchedSkill picked)
@@ -281,6 +292,8 @@ public class SkillDisplay
 		SkillSnapshot snapshot = new SkillSnapshot(watched.toString(),
 			watched == WatchedSkill.AUTO ? null : skillIconManager.getSkillImage(watched.skill()),
 			session.state(), session.ticksSinceActive(), session.gainedXp(), inventoryFull);
+		status = new SkillStatus(watched.name(), choice.name(), session.state().name(), session.ticksSinceActive(),
+			session.gainedXp(), inventoryFull);
 		SwingUtilities.invokeLater(() ->
 		{
 			if (panel != null)

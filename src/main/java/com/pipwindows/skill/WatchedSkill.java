@@ -26,6 +26,7 @@
 package com.pipwindows.skill;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.runelite.api.Skill;
@@ -302,5 +303,11 @@ public enum WatchedSkill
 	public String toString()
 	{
 		return skill == null ? "Auto-detect" : skill.getName();
+	}
+
+	/** What to call each of them in a list, in order. */
+	static List<String> names()
+	{
+		return Arrays.stream(values()).map(WatchedSkill::toString).collect(Collectors.toList());
 	}
 }

@@ -52,17 +52,35 @@ public class AccountLinkTest
 		private final AccountLink link;
 		private volatile AccountLink.State state = new AccountLink.State(false, new ArrayList<>());
 		private volatile int timesShown;
+		private volatile SharedWindow window;
+		private volatile String watching;
 
 		private Peer(String name, int port, String key)
 		{
 			this.name = name;
-			link = new AccountLink(new Gson(), port, () -> key, state ->
+			link = new AccountLink(new Gson(), port, () -> key, new AccountLink.Listener()
 			{
-				if (state.isShowing() && !this.state.isShowing())
+				@Override
+				public void onChanged(AccountLink.State now)
 				{
-					timesShown++;
+					if (now.isShowing() && !state.isShowing())
+					{
+						timesShown++;
+					}
+					state = now;
 				}
-				this.state = state;
+
+				@Override
+				public void onWindow(SharedWindow now)
+				{
+					window = now;
+				}
+
+				@Override
+				public void onWatch(String skill)
+				{
+					watching = skill;
+				}
 			});
 			link.publish(account(name, 995));
 			link.start();
@@ -94,7 +112,8 @@ public class AccountLinkTest
 
 	private static AccountSnapshot account(String name, int item)
 	{
-		return new AccountSnapshot(name, new int[]{item, -1}, new int[]{5, 0}, new boolean[]{true, false});
+		return new AccountSnapshot(name, false, new Items(new int[]{item, -1}, new int[]{5, 0}, new boolean[]{true, false}),
+			new SkillStatus("MINING", "AUTO", "ACTIVE", 0, 35, false));
 	}
 
 	private Peer open(String name, String key)
@@ -206,12 +225,68 @@ public class AccountLinkTest
 	}
 
 	@Test
+	public void manyClientsCanJoin() throws InterruptedException
+	{
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		for (int i = 0; i < 9; i++)
+		{
+			open("B" + i, "key");
+		}
+		await("all arrive", () -> first.state.getOthers().size() == 9);
+
+		first.link.stop();
+		await("one takes over with the rest", () -> peers.stream().skip(1).anyMatch(peer -> peer.state.getOthers().size() == 8));
+		assertEquals(1, peers.stream().skip(1).filter(peer -> peer.state.isShowing()).count());
+	}
+
+	@Test
+	public void theArrangementReachesEveryoneAndSurvives() throws InterruptedException
+	{
+		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25);
+		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25);
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		first.link.publishWindow(arranged);
+		Peer second = open("B", "key");
+		await("sent on joining", () -> arranged.equals(second.window));
+		first.link.publishWindow(moved);
+		await("sent on changing", () -> moved.equals(second.window));
+		second.link.publishWindow(arranged);
+
+		first.link.stop();
+		await("takes over", () -> second.state.isShowing());
+		Peer third = open("C", "key");
+		await("passed on, without the change from the one that wasn't showing it", () -> moved.equals(third.window));
+	}
+
+	@Test
+	public void pickingASkillReachesOnlyThatAccount() throws InterruptedException
+	{
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B", "key");
+		Peer third = open("C", "key");
+		await("others arrive", () -> "B,C".equals(first.others()));
+		first.link.watch("C", "FISHING");
+		await("asked", () -> "FISHING".equals(third.watching));
+		assertEquals(null, second.watching);
+	}
+
+	@Test
 	public void checksWhatArrives()
 	{
+		Items items = new Items(new int[0], new int[0], new boolean[0]);
+		SkillStatus skill = new SkillStatus("MINING", "AUTO", "IDLE", 3, 0, false);
 		assertTrue(account("A", 995).isValid());
-		assertFalse(new AccountSnapshot(null, new int[0], new int[0], new boolean[0]).isValid());
-		assertFalse(new AccountSnapshot("A", new int[1], new int[0], new boolean[1]).isValid());
-		assertFalse(new AccountSnapshot("A", new int[29], new int[29], new boolean[29]).isValid());
-		assertFalse(new AccountSnapshot("A", null, new int[0], new boolean[0]).isValid());
+		assertTrue(new AccountSnapshot("Iron-Luk 1", true, items, skill).isValid());
+		assertFalse(new AccountSnapshot(null, false, items, skill).isValid());
+		assertFalse("would break layouts", new AccountSnapshot("A;B", false, items, skill).isValid());
+		assertFalse(new AccountSnapshot("A", false, null, skill).isValid());
+		assertFalse(new AccountSnapshot("A", false, items, null).isValid());
+		assertFalse(new Items(new int[1], new int[0], new boolean[1]).isValid());
+		assertFalse(new Items(new int[29], new int[29], new boolean[29]).isValid());
+		assertFalse(new Items(null, new int[0], new boolean[0]).isValid());
+		assertFalse(new SkillStatus(null, "AUTO", "IDLE", 3, 0, false).isValid());
 	}
 }

@@ -30,11 +30,11 @@ import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Works out what happens to the parts when the user drags an edge, or a corner, which is two edges. Parts lined up
@@ -123,7 +123,7 @@ final class EdgeDrag
 	Set<Part> resized(boolean horizontal)
 	{
 		Edge edge = horizontal ? across : down;
-		Set<Part> resized = EnumSet.noneOf(Part.class);
+		Set<Part> resized = new TreeSet<>();
 		if (edge != null)
 		{
 			spans(parts, horizontal, edge).stream().filter(span -> isOn(span, edge)).forEach(span -> resized.add(span.part));
@@ -176,7 +176,7 @@ final class EdgeDrag
 			makeRoom(spans, edge);
 		}
 
-		Map<Part, Rectangle> result = new EnumMap<>(Part.class);
+		Map<Part, Rectangle> result = new TreeMap<>();
 		for (Span span : spans)
 		{
 			int start = edge.low ? -span.newEnd : span.newStart;

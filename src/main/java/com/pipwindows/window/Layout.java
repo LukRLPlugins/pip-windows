@@ -30,9 +30,9 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
@@ -41,6 +41,8 @@ final class Layout
 {
 	static final int GAP = 4;
 	private static final int SNAP = 7;
+	/** How wide to let the window get by itself as accounts are added. */
+	private static final int WIDEST = 860;
 	private static final double MIN_OLD_SCALE = 0.5;
 	private static final double MAX_OLD_SCALE = 3;
 
@@ -54,18 +56,21 @@ final class Layout
 		/** How much bigger than usual to start, from a layout saved when parts were zoomed. */
 		private double oldScale = 1;
 		private boolean shown;
+		/** Whether its account isn't here right now. Its place is remembered, but others can use the room. */
+		private boolean away;
+		/** Whether it still needs a place, because the layout was saved without it. */
+		private boolean unplaced;
 	}
 
-	private final Map<Part, Slot> slots = new EnumMap<>(Part.class);
+	private final Map<Part, Slot> slots = new TreeMap<>();
 
 	Layout()
 	{
-		for (Part part : Part.values())
+		for (Part part : Part.OWN)
 		{
 			Slot slot = new Slot();
-			slot.x = part.defaultLeft;
-			slot.y = part.defaultTop;
-			slot.shown = part.shownAtFirst;
+			slot.y = part.getKind().defaultTop;
+			slot.shown = part.getKind().shownAtFirst;
 			slots.put(part, slot);
 		}
 	}
@@ -73,7 +78,23 @@ final class Layout
 	/** Reads a saved layout. Anything missing or unreadable keeps its default. */
 	static Layout load(String saved)
 	{
-		return load(saved, (slot, fields) ->
+		return load(saved, null);
+	}
+
+	/**
+	 * Reads a layout shared between clients, where every part is saved under its character's name.
+	 *
+	 * @param ownName this client's character, whose parts get a new place if they weren't saved. Null for a layout that
+	 *     isn't shared
+	 */
+	static Layout load(String saved, String ownName)
+	{
+		Layout layout = new Layout();
+		if (ownName != null)
+		{
+			layout.slots.values().forEach(slot -> slot.unplaced = true);
+		}
+		return layout.read(saved, ownName, (slot, fields) ->
 		{
 			slot.width = Integer.parseInt(fields[3]);
 			slot.height = Integer.parseInt(fields[4]);
@@ -84,16 +105,15 @@ final class Layout
 	/** Reads a layout from the first release, where parts were zoomed instead of given more room. */
 	static Layout loadOld(String saved)
 	{
-		return load(saved, (slot, fields) ->
+		return new Layout().read(saved, null, (slot, fields) ->
 		{
 			slot.oldScale = Math.max(MIN_OLD_SCALE, Math.min(MAX_OLD_SCALE, Double.parseDouble(fields[3])));
 			slot.shown = Boolean.parseBoolean(fields[4]);
 		});
 	}
 
-	private static Layout load(String saved, BiConsumer<Slot, String[]> rest)
+	private Layout read(String saved, String ownName, BiConsumer<Slot, String[]> rest)
 	{
-		Layout layout = new Layout();
 		for (String entry : saved == null ? new String[0] : saved.split(";"))
 		{
 			String[] fields = entry.split(",");
@@ -103,22 +123,95 @@ final class Layout
 				slot.x = Integer.parseInt(fields[1]);
 				slot.y = Integer.parseInt(fields[2]);
 				rest.accept(slot, fields);
-				layout.slots.put(Part.valueOf(fields[0]), slot);
+				Part part = Part.parse(fields[0], ownName);
+				slot.away = !part.isOwn();
+				slots.put(part, slot);
 			}
 			catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e)
 			{
 				// Keep the default
 			}
 		}
-		return layout;
+		return this;
 	}
 
 	String save()
 	{
+		return save(null);
+	}
+
+	/** @param ownName as in {@link #load(String, String)} */
+	String save(String ownName)
+	{
 		return slots.entrySet().stream()
-			.map(entry -> entry.getKey().name() + "," + entry.getValue().x + "," + entry.getValue().y + ","
+			.filter(entry -> entry.getKey().save(ownName) != null && !entry.getValue().unplaced)
+			.map(entry -> entry.getKey().save(ownName) + "," + entry.getValue().x + "," + entry.getValue().y + ","
 				+ entry.getValue().width + "," + entry.getValue().height + "," + entry.getValue().shown)
 			.collect(Collectors.joining(";"));
+	}
+
+	void setAway(Part part, boolean away)
+	{
+		Slot slot = slots.get(part);
+		if (slot != null)
+		{
+			slot.away = away;
+		}
+	}
+
+	boolean isAway(Part part)
+	{
+		return slots.get(part).away;
+	}
+
+	/**
+	 * Finds a place for a part that has none: a skill watch goes under its account's inventory, and anything else beside
+	 * what's already there, or below it once that gets wide.
+	 */
+	void place(Part part, Dimension usual)
+	{
+		Slot slot = slots.get(part);
+		if (slot != null && !slot.unplaced)
+		{
+			return;
+		}
+		if (slot == null)
+		{
+			slot = new Slot();
+			// Someone who doesn't want their own one probably doesn't want this one either
+			slot.shown = isShown(Part.of(part.getKind(), ""));
+			slot.unplaced = true;
+			slots.put(part, slot);
+		}
+		Rectangle all = null;
+		for (Part other : shown())
+		{
+			all = all == null ? bounds(other) : all.union(bounds(other));
+		}
+		Slot above = slots.get(Part.of(Part.Kind.INVENTORY, part.getAccount()));
+		if (part.getKind() == Part.Kind.SKILL && above != null && above.shown && !above.unplaced)
+		{
+			slot.x = above.x;
+			slot.y = above.y + above.height + GAP;
+		}
+		else if (all == null)
+		{
+			slot.x = 0;
+			slot.y = 0;
+		}
+		else if (all.x + all.width + GAP + usual.width <= WIDEST)
+		{
+			slot.x = all.x + all.width + GAP;
+			slot.y = 0;
+		}
+		else
+		{
+			slot.x = 0;
+			slot.y = all.y + all.height + GAP;
+		}
+		slot.width = usual.width;
+		slot.height = usual.height;
+		slot.unplaced = false;
 	}
 
 	/** Gives a part its usual size if it has none yet, and at least its smallest. */
@@ -242,11 +335,15 @@ final class Layout
 
 		int left = placed.stream().mapToInt(bounds -> bounds.x).min().orElse(0);
 		int top = placed.stream().mapToInt(bounds -> bounds.y).min().orElse(0);
-		for (Part part : waiting)
+		slots.forEach((part, slot) ->
 		{
-			slots.get(part).x -= left;
-			slots.get(part).y -= top;
-		}
+			// Accounts that aren't here move too, so they come back to the same place beside the others
+			if (slot.away || waiting.contains(part))
+			{
+				slot.x -= left;
+				slot.y -= top;
+			}
+		});
 	}
 
 	private static Rectangle blocker(Rectangle bounds, List<Rectangle> placed)
@@ -256,6 +353,7 @@ final class Layout
 
 	private List<Part> shown()
 	{
-		return slots.keySet().stream().filter(this::isShown).collect(Collectors.toList());
+		return slots.keySet().stream().filter(part -> isShown(part) && !slots.get(part).away && !slots.get(part).unplaced)
+			.collect(Collectors.toList());
 	}
 }

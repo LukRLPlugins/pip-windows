@@ -25,27 +25,104 @@
  */
 package com.pipwindows.window;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import lombok.AccessLevel;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
-/** The parts of the window that can be shown and arranged. Their names are saved in layouts, so never change them. */
-@RequiredArgsConstructor
-public enum Part
+/** A piece of the window that can be shown and arranged: one kind of display, for one account. */
+@Getter
+@EqualsAndHashCode
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+public final class Part implements Comparable<Part>
 {
-	INVENTORY("Inventory", 0, 0, true),
-	SKILL("Skill watch", 0, 288, true),
-	/** Off at first, because it can show private messages on top of other programs. */
-	CHAT("Chat", 0, 344, false),
-	/** Shown or not by the setting for combining accounts, rather than from the menu. */
-	OTHER_INVENTORIES("Other accounts", 172, 0, false);
+	/** Their names are saved in layouts, so never change them. */
+	@RequiredArgsConstructor
+	public enum Kind
+	{
+		INVENTORY("Inventory", 0, true),
+		SKILL("Skill watch", 288, true),
+		/** Off at first, because it can show private messages on top of other programs. */
+		CHAT("Chat", 344, false);
 
-	private final String label;
-	final int defaultLeft;
-	final int defaultTop;
-	final boolean shownAtFirst;
+		private final String label;
+		final int defaultTop;
+		final boolean shownAtFirst;
+	}
+
+	private static final String SEPARATOR = "@";
+	private static final Comparator<Part> ORDER = Comparator.comparing(Part::getAccount).thenComparing(Part::getKind);
+
+	public static final Part INVENTORY = new Part("", Kind.INVENTORY);
+	public static final Part SKILL = new Part("", Kind.SKILL);
+	public static final Part CHAT = new Part("", Kind.CHAT);
+	/** The parts for this client's own account, which are always there. */
+	static final List<Part> OWN = Collections.unmodifiableList(Arrays.asList(INVENTORY, SKILL, CHAT));
+
+	/** The character's name, or empty for this client's own account. */
+	private final String account;
+	private final Kind kind;
+
+	/** A part for an account in another client. */
+	public static Part of(Kind kind, String account)
+	{
+		return new Part(account, kind);
+	}
+
+	boolean isOwn()
+	{
+		return account.isEmpty();
+	}
+
+	/**
+	 * Reads a part from a saved layout.
+	 *
+	 * @param ownName this client's character in a layout shared between clients, or null for one that isn't
+	 * @throws IllegalArgumentException if there's no such part
+	 */
+	static Part parse(String text, String ownName)
+	{
+		int split = text.indexOf(SEPARATOR);
+		if (split < 0 != (ownName == null))
+		{
+			throw new IllegalArgumentException(text);
+		}
+		if (split < 0)
+		{
+			return new Part("", Kind.valueOf(text));
+		}
+		String account = text.substring(split + 1);
+		if (account.isEmpty())
+		{
+			throw new IllegalArgumentException(text);
+		}
+		return new Part(account.equals(ownName) ? "" : account, Kind.valueOf(text.substring(0, split)));
+	}
+
+	/** The opposite of {@link #parse}, or null if the part doesn't belong in that layout. */
+	String save(String ownName)
+	{
+		if (ownName == null)
+		{
+			return isOwn() ? kind.name() : null;
+		}
+		String name = isOwn() ? ownName : account;
+		return name.isEmpty() ? null : kind.name() + SEPARATOR + name;
+	}
+
+	@Override
+	public int compareTo(Part other)
+	{
+		return ORDER.compare(this, other);
+	}
 
 	@Override
 	public String toString()
 	{
-		return label;
+		return kind.label;
 	}
 }

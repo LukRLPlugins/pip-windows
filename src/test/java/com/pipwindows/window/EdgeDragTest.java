@@ -31,16 +31,16 @@ import static org.junit.Assert.assertTrue;
 
 import java.awt.Dimension;
 import java.awt.Rectangle;
-import java.util.EnumMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import org.junit.Before;
 import org.junit.Test;
 
 public class EdgeDragTest
 {
-	private final Map<Part, Rectangle> parts = new EnumMap<>(Part.class);
-	private final Map<Part, Dimension> mins = new EnumMap<>(Part.class);
+	private final Map<Part, Rectangle> parts = new TreeMap<>();
+	private final Map<Part, Dimension> mins = new TreeMap<>();
 
 	@Before
 	public void placeParts()
@@ -52,7 +52,6 @@ public class EdgeDragTest
 		mins.put(Part.INVENTORY, new Dimension(126, 122));
 		mins.put(Part.SKILL, new Dimension(148, 52));
 		mins.put(Part.CHAT, new Dimension(168, 84));
-		mins.put(Part.OTHER_INVENTORIES, new Dimension(126, 140));
 	}
 
 	@Test
@@ -123,7 +122,7 @@ public class EdgeDragTest
 		Layout layout = new Layout();
 		for (int i = 0; i < 20000; i++)
 		{
-			for (Part part : Part.values())
+			for (Part part : Part.OWN)
 			{
 				layout.setShown(part, true);
 				layout.setBounds(part, new Rectangle(random.nextInt(400), random.nextInt(400),
@@ -131,22 +130,22 @@ public class EdgeDragTest
 			}
 			layout.settle(null);
 			Rectangle all = null;
-			for (Part part : Part.values())
+			for (Part part : Part.OWN)
 			{
 				parts.put(part, layout.bounds(part));
 				all = all == null ? layout.bounds(part) : all.union(layout.bounds(part));
 			}
-			Rectangle chosen = parts.get(Part.values()[random.nextInt(3)]);
+			Rectangle chosen = parts.get(Part.OWN.get(random.nextInt(3)));
 			boolean outer = random.nextBoolean();
 			Rectangle edges = outer ? all : chosen;
 			EdgeDrag drag = new EdgeDrag(parts, mins,
 				random.nextBoolean() ? EdgeDrag.Edge.high(edges.x + edges.width, outer) : EdgeDrag.Edge.low(edges.x, outer),
 				random.nextBoolean() ? EdgeDrag.Edge.high(edges.y + edges.height, outer) : EdgeDrag.Edge.low(edges.y, outer));
 			Map<Part, Rectangle> moved = drag.moved(random.nextInt(600) - 300, random.nextInt(600) - 300);
-			for (Part a : Part.values())
+			for (Part a : Part.OWN)
 			{
 				assertTrue(moved.get(a).width >= mins.get(a).width && moved.get(a).height >= mins.get(a).height);
-				for (Part b : Part.values())
+				for (Part b : Part.OWN)
 				{
 					assertFalse(i + ": " + parts + " -> " + moved, a != b && moved.get(a).intersects(moved.get(b)));
 				}

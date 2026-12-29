@@ -28,16 +28,19 @@ package com.pipwindows.window;
 import com.pipwindows.CharacterName;
 import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
+import com.pipwindows.link.SharedWindow;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
-import java.util.EnumSet;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import javax.inject.Inject;
@@ -65,6 +68,10 @@ public class CanvasWindow
 	private static final String LAYOUT = "windowParts";
 	/** From the first release, where parts were zoomed. Only read, so that version still works with the same settings. */
 	private static final String OLD_LAYOUT = "windowLayout";
+	// The same for every character, since they're all in it
+	private static final String COMBINED_LOCATION = "combinedLocation";
+	private static final String COMBINED_SCALE = "combinedScale";
+	private static final String COMBINED_LAYOUT = "combinedParts";
 	private static final int VISIBILITY_CHECK_MS = 200;
 	private static final List<String> TEXT_SIZES = Arrays.asList("Small", "Normal", "Large", "Larger", "Huge");
 	private static final List<Double> TEXT_SCALES = Arrays.asList(0.75, 1.0, 1.25, 1.5, 2.0);
@@ -93,12 +100,16 @@ public class CanvasWindow
 	private volatile boolean loggedIn;
 	/** Whether another client is showing this account in its window. */
 	private boolean shownElsewhere;
-	private boolean othersIncluded;
+	/** Whether the window is shared by the accounts in every client, with its own layout. */
+	private boolean combined;
+	/** The name that this client's own parts have in the shared layout. */
+	private String ownName = "";
+	private Consumer<SharedWindow> onSharedChanged = shared -> { };
 	/** A copy of which parts the layout shows, for other threads. Never changed in place. */
-	private volatile Set<Part> shownParts = EnumSet.noneOf(Part.class);
+	private volatile Set<Part> shownParts = Collections.emptySet();
 
-	private final Map<Part, Flasher> flashers = new EnumMap<>(Part.class);
-	private final Set<Part> lit = EnumSet.noneOf(Part.class);
+	private final Map<Part, Flasher> flashers = new TreeMap<>();
+	private final Set<Part> lit = new HashSet<>();
 	private Canvas canvas;
 	private GameFrame frame;
 	private PipWindow window;
@@ -167,7 +178,29 @@ public class CanvasWindow
 			frame.setHighlighted(!lit.isEmpty());
 			highlight.accept(on);
 		}));
-		resize();
+		if (part.isOwn())
+		{
+			resize();
+		}
+		else
+		{
+			// It may have been given a new place
+			layoutChanged();
+		}
+	}
+
+	/** Takes out a part for an account that has gone. */
+	public void remove(Part part)
+	{
+		Flasher flasher = flashers.remove(part);
+		if (flasher != null)
+		{
+			flasher.stop();
+			canvas.remove(part);
+			publishShownParts();
+			resize();
+			update();
+		}
 	}
 
 	/** Whether the user has this part turned on for the current character. Safe on any thread. */
@@ -199,31 +232,57 @@ public class CanvasWindow
 		update();
 	}
 
-	/** Sets whether the layout has a place for other accounts. */
-	public void setOthersIncluded(boolean included)
+	/**
+	 * Sets whether the window is shared by the accounts in every client.
+	 *
+	 * @param onSharedChanged called when the user rearranges it
+	 */
+	public void setCombined(boolean combined, Consumer<SharedWindow> onSharedChanged)
 	{
-		othersIncluded = included;
-		if (includeOthers())
+		this.onSharedChanged = onSharedChanged;
+		if (this.combined != combined)
 		{
-			layoutChanged();
+			this.combined = combined;
+			ownName = characterName.get();
+			restore();
 		}
 	}
 
-	/** @return whether that changed the layout */
-	private boolean includeOthers()
+	/** Arranges the window like the client that's showing it, to be ready to take over. */
+	public void follow(SharedWindow shared)
 	{
-		if (canvas.currentLayout().isShown(Part.OTHER_INVENTORIES) == othersIncluded)
+		configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT, shared.getLayout());
+		configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_SCALE, shared.getScale());
+		if (shared.getX() != null)
 		{
-			return false;
+			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, new Point(shared.getX(), shared.getY()));
 		}
-		canvas.setShown(Part.OTHER_INVENTORIES, othersIncluded);
-		return true;
+		if (combined)
+		{
+			restore();
+		}
 	}
 
-	/** Starts flashing a part, unless the user is already looking at the game. */
+	/** How the shared window is arranged. */
+	public SharedWindow shared()
+	{
+		Point location = savedLocation();
+		return new SharedWindow(canvas.currentLayout().save(ownName), location == null ? null : location.x,
+			location == null ? null : location.y, window.scale());
+	}
+
+	private void restore()
+	{
+		canvas.setEditing(false);
+		restoreLayout();
+		window.restore(savedLocation(), savedScale());
+	}
+
+	/** Starts flashing a part, unless the user is already looking at that account's game. */
 	public void flash(Part part, FlashStyle style)
 	{
-		if (!clientUi.isFocused())
+		// Other clients say themselves whether they're being looked at
+		if (flashers.containsKey(part) && (!part.isOwn() || !clientUi.isFocused()))
 		{
 			flashers.get(part).start(style);
 		}
@@ -231,7 +290,10 @@ public class CanvasWindow
 
 	public void stopFlashing(Part part)
 	{
-		flashers.get(part).stop();
+		if (flashers.containsKey(part))
+		{
+			flashers.get(part).stop();
+		}
 	}
 
 	/**
@@ -262,9 +324,7 @@ public class CanvasWindow
 		{
 			if (window != null)
 			{
-				canvas.setEditing(false);
-				restoreLayout();
-				window.restore(saved(LOCATION, Point.class), savedScale());
+				restore();
 			}
 		});
 	}
@@ -293,18 +353,25 @@ public class CanvasWindow
 		{
 			return;
 		}
+		if (combined && !characterName.get().equals(ownName))
+		{
+			ownName = characterName.get();
+			restore();
+		}
 		frame.refreshSkin();
-		frame.setTitle(canvas.isEditing() ? "Editing" : config.showCharacterName() ? characterName.get() : "",
-			canvas.isEditing());
+		frame.setTitle(canvas.isEditing() ? "Editing" : config.showCharacterName() ? title() : "", canvas.isEditing());
 		boolean focused = clientUi.isFocused();
 		// The other accounts are still worth seeing while this one is logged out
-		boolean wanted = !shownElsewhere && (loggedIn || canvas.isShowing(Part.OTHER_INVENTORIES))
+		boolean wanted = !shownElsewhere && (loggedIn || !canvas.otherAccounts().isEmpty())
 			&& canvas.isWorthShowing();
-		if (focused || !wanted)
+		// Back in the game (or nothing left to show), so the alerts have done their job
+		flashers.forEach((part, flasher) ->
 		{
-			// Back in the game (or nothing left to show), so the alerts have done their job
-			flashers.values().forEach(Flasher::stop);
-		}
+			if (!wanted || focused && part.isOwn())
+			{
+				flasher.stop();
+			}
+		});
 		// Editing is easier with the game in view, so that keeps the window up
 		boolean visible = wanted && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
 		if (dropDown != null && (!visible || dropDown.isPointerGone()))
@@ -312,6 +379,12 @@ public class CanvasWindow
 			closeDropDown();
 		}
 		window.setVisible(visible);
+	}
+
+	private String title()
+	{
+		int accounts = canvas.otherAccounts().size() + (characterName.get().isEmpty() ? 0 : 1);
+		return canvas.otherAccounts().isEmpty() ? characterName.get() : accounts + (accounts == 1 ? " account" : " accounts");
 	}
 
 	private void clicked(Point at)
@@ -345,16 +418,16 @@ public class CanvasWindow
 		List<String> rows = new ArrayList<>();
 		rows.add("Edit");
 		rows.add("Text size");
-		List<Part> parts = new ArrayList<>(EnumSet.complementOf(EnumSet.of(Part.OTHER_INVENTORIES)));
-		for (Part part : parts)
-		{
-			rows.add((canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase());
-		}
+		List<Part> parts = new ArrayList<>(Part.OWN);
+		parts.forEach(part -> rows.add(showOrHide(part)));
+		List<String> others = new ArrayList<>(canvas.otherAccounts());
+		others.forEach(account -> rows.add(account + "..."));
 		rows.add("Reset layout");
 
 		openTitleList(rows, -1, picked ->
 		{
 			int part = picked - 2;
+			int other = part - parts.size();
 			if (picked == 0)
 			{
 				edit(true);
@@ -366,16 +439,52 @@ public class CanvasWindow
 			}
 			else if (part < parts.size())
 			{
-				canvas.setShown(parts.get(part), !canvas.currentLayout().isShown(parts.get(part)));
-				layoutChanged();
+				toggle(parts.get(part));
+			}
+			else if (other < others.size())
+			{
+				openAccountMenu(others.get(other));
 			}
 			else
 			{
 				canvas.setLayout(new Layout());
-				includeOthers();
 				layoutChanged();
 			}
 		});
+	}
+
+	/** Lists the parts of an account in another client. */
+	private void openAccountMenu(String account)
+	{
+		List<Part> parts = new ArrayList<>();
+		List<String> rows = new ArrayList<>();
+		for (Part part : canvas.parts())
+		{
+			if (part.getAccount().equals(account))
+			{
+				parts.add(part);
+				rows.add(showOrHide(part));
+			}
+		}
+		// It may have gone while the menu was open
+		if (!parts.isEmpty())
+		{
+			openTitleList(rows, -1, picked -> toggle(parts.get(picked)));
+		}
+	}
+
+	private String showOrHide(Part part)
+	{
+		return (canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase();
+	}
+
+	private void toggle(Part part)
+	{
+		if (canvas.parts().contains(part))
+		{
+			canvas.setShown(part, !canvas.currentLayout().isShown(part));
+			layoutChanged();
+		}
 	}
 
 	/** Opens a list under the menu button. */
@@ -432,41 +541,60 @@ public class CanvasWindow
 	{
 		publishShownParts();
 		resize();
-		save(LAYOUT, canvas.currentLayout().save());
+		if (!combined)
+		{
+			save(LAYOUT, canvas.currentLayout().save());
+		}
+		// The client that shows the window decides, and this one only follows
+		else if (!shownElsewhere)
+		{
+			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT, canvas.currentLayout().save(ownName));
+			onSharedChanged.accept(shared());
+		}
 	}
 
 	private void restoreLayout()
+	{
+		String shared = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT) : null;
+		canvas.setOwnName(combined ? ownName : null);
+		canvas.setLayout(shared != null ? Layout.load(shared, ownName) : characterLayout());
+		publishShownParts();
+		resize();
+	}
+
+	private Layout characterLayout()
 	{
 		String own = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, LAYOUT);
 		String ownOld = configManager.getRSProfileConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT);
 		String shared = configManager.getConfiguration(PipWindowsConfig.GROUP, LAYOUT);
 		// A character's own layout comes first, even an old one
-		canvas.setLayout(own != null ? Layout.load(own)
+		return own != null ? Layout.load(own)
 			: ownOld != null ? Layout.loadOld(ownOld)
 			: shared != null ? Layout.load(shared)
-			: Layout.loadOld(configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT)));
-		includeOthers();
-		publishShownParts();
-		resize();
+			: Layout.loadOld(configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT));
 	}
 
 	private void publishShownParts()
 	{
-		Set<Part> shown = EnumSet.noneOf(Part.class);
-		for (Part part : Part.values())
-		{
-			if (canvas.currentLayout().isShown(part))
-			{
-				shown.add(part);
-			}
-		}
+		Set<Part> shown = new TreeSet<>(canvas.parts());
+		shown.addAll(Part.OWN);
+		shown.removeIf(part -> !canvas.currentLayout().isShown(part));
 		shownParts = shown;
 	}
 
 	private void saveBounds(Point location, double scale)
 	{
-		save(LOCATION, location);
-		save(SCALE, scale);
+		if (!combined)
+		{
+			save(LOCATION, location);
+			save(SCALE, scale);
+		}
+		else if (!shownElsewhere)
+		{
+			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, location);
+			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_SCALE, scale);
+			onSharedChanged.accept(shared());
+		}
 	}
 
 	/** Saves for this character, and as the starting point for characters that have nothing saved yet. */
@@ -485,9 +613,17 @@ public class CanvasWindow
 		return own != null ? own : configManager.getConfiguration(PipWindowsConfig.GROUP, key, type);
 	}
 
+	private Point savedLocation()
+	{
+		Point shared = combined ? saved(COMBINED_LOCATION, Point.class) : null;
+		// Until the shared window has been moved, it starts where this character's was
+		return shared != null ? shared : saved(LOCATION, Point.class);
+	}
+
 	private double savedScale()
 	{
-		Double scale = saved(SCALE, Double.class);
+		Double shared = combined ? saved(COMBINED_SCALE, Double.class) : null;
+		Double scale = shared != null ? shared : saved(SCALE, Double.class);
 		return scale == null ? 1 : scale;
 	}
 

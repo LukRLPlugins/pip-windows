@@ -41,7 +41,6 @@ public class CanvasTest
 	private final Panel inventory = new Panel();
 	private final Panel skill = new Panel();
 	private final Panel chat = new Panel();
-	private final Panel others = new Panel();
 	private int saves;
 	private int scale = 1;
 	private Point clicked;
@@ -53,7 +52,6 @@ public class CanvasTest
 		canvas.add(Part.INVENTORY, inventory, new Dimension(168, 284), new Dimension(126, 122), at -> { });
 		canvas.add(Part.SKILL, skill, new Dimension(148, 52), new Dimension(148, 52), at -> clicked = at);
 		canvas.add(Part.CHAT, chat, new Dimension(300, 120), new Dimension(168, 84), at -> { });
-		canvas.add(Part.OTHER_INVENTORIES, others, new Dimension(168, 302), new Dimension(126, 140), at -> { });
 		fit(1);
 	}
 
@@ -177,26 +175,105 @@ public class CanvasTest
 		assertFalse(canvas.isWorthShowing());
 	}
 
-	@Test
-	public void otherAccountsGoBesideTheRestWithoutMovingThem()
+	private Panel addAccount(String name)
 	{
-		canvas.setShown(Part.OTHER_INVENTORIES, true);
-		assertEquals(new Rectangle(0, 0, 168, 284), canvas.currentLayout().bounds(Part.INVENTORY));
-		assertEquals(new Rectangle(0, 288, 148, 52), canvas.currentLayout().bounds(Part.SKILL));
-		assertEquals(new Rectangle(172, 0, 168, 302), canvas.currentLayout().bounds(Part.OTHER_INVENTORIES));
-		canvas.setAvailable(Part.OTHER_INVENTORIES, false);
-		assertFalse(canvas.isShowing(Part.OTHER_INVENTORIES));
-		assertEquals(new Dimension(168, 340), canvas.baseSize());
+		Panel inventory = new Panel();
+		canvas.add(Part.of(Part.Kind.INVENTORY, name), inventory, new Dimension(168, 284), new Dimension(126, 122),
+			at -> { });
+		canvas.add(Part.of(Part.Kind.SKILL, name), new Panel(), new Dimension(148, 52), new Dimension(148, 52), at -> { });
+		return inventory;
+	}
+
+	private void combine(String saved, String name)
+	{
+		canvas.setOwnName(name);
+		canvas.setLayout(Layout.load(saved, name));
 	}
 
 	@Test
-	public void otherAccountsGoBelowPartsThatAreInTheWay()
+	public void eachAccountGetsItsOwnNamedPartsBesideTheRest()
 	{
-		canvas.setLayout(Layout.load("INVENTORY,0,0,168,284,true;SKILL,172,0,148,52,true;CHAT,0,288,320,120,true"));
-		canvas.setShown(Part.OTHER_INVENTORIES, true);
-		assertEquals(new Rectangle(172, 0, 148, 52), canvas.currentLayout().bounds(Part.SKILL));
-		assertEquals(new Rectangle(0, 288, 320, 120), canvas.currentLayout().bounds(Part.CHAT));
-		assertEquals(new Rectangle(0, 412, 168, 302), canvas.currentLayout().bounds(Part.OTHER_INVENTORIES));
+		combine(null, "Luk");
+		Panel inventory = addAccount("Bob");
+		addAccount("Cat");
+		Layout layout = canvas.currentLayout();
+		assertEquals(new Rectangle(0, 0, 168, 300), layout.bounds(Part.INVENTORY));
+		assertEquals(new Rectangle(0, 304, 148, 68), layout.bounds(Part.SKILL));
+		assertEquals(new Rectangle(172, 0, 168, 300), layout.bounds(Part.of(Part.Kind.INVENTORY, "Bob")));
+		assertEquals(new Rectangle(172, 304, 148, 68), layout.bounds(Part.of(Part.Kind.SKILL, "Bob")));
+		assertEquals(new Rectangle(344, 0, 168, 300), layout.bounds(Part.of(Part.Kind.INVENTORY, "Cat")));
+		assertEquals(new Dimension(512, 372), canvas.baseSize());
+		fit(1);
+		assertEquals("below the name", new Rectangle(172, 16, 168, 284), inventory.getBounds());
+	}
+
+	@Test
+	public void manyAccountsWrapAndNeverOverlap()
+	{
+		combine(null, "Luk");
+		for (int i = 0; i < 12; i++)
+		{
+			addAccount("Alt " + i);
+		}
+		assertEquals(27, canvas.parts().size());
+		assertTrue(canvas.baseSize().width <= 860);
+		for (Part one : canvas.parts())
+		{
+			for (Part two : canvas.parts())
+			{
+				assertTrue(one == two || !canvas.currentLayout().isShown(one) || !canvas.currentLayout().isShown(two)
+					|| !canvas.currentLayout().bounds(one).intersects(canvas.currentLayout().bounds(two)));
+			}
+		}
+	}
+
+	@Test
+	public void anotherClientShowsTheSameArrangement()
+	{
+		combine(null, "Luk");
+		addAccount("Bob");
+		addAccount("Cat");
+		canvas.setShown(Part.of(Part.Kind.SKILL, "Cat"), false);
+		String saved = canvas.currentLayout().save("Luk");
+		Rectangle bob = canvas.currentLayout().bounds(Part.of(Part.Kind.INVENTORY, "Bob"));
+		Rectangle luk = canvas.currentLayout().bounds(Part.INVENTORY);
+
+		Canvas other = new Canvas(new GameSkin(), () -> { }, () -> { });
+		for (Part part : Part.OWN)
+		{
+			other.add(part, new Panel(), new Dimension(148, 52), new Dimension(100, 40), at -> { });
+		}
+		other.setOwnName("Bob");
+		other.setLayout(Layout.load(saved, "Bob"));
+		other.add(Part.of(Part.Kind.INVENTORY, "Luk"), new Panel(), new Dimension(168, 284), new Dimension(126, 122), at -> { });
+		assertEquals(luk, other.currentLayout().bounds(Part.of(Part.Kind.INVENTORY, "Luk")));
+		assertEquals(bob, other.currentLayout().bounds(Part.INVENTORY));
+		assertFalse(other.currentLayout().isShown(Part.of(Part.Kind.SKILL, "Cat")));
+	}
+
+	@Test
+	public void accountsComeBackToTheirPlace()
+	{
+		combine(null, "Luk");
+		addAccount("Bob");
+		Part bob = Part.of(Part.Kind.INVENTORY, "Bob");
+		canvas.currentLayout().moveTo(bob, new Point(400, 50));
+		canvas.remove(bob);
+		canvas.remove(Part.of(Part.Kind.SKILL, "Bob"));
+		assertEquals(new Dimension(168, 372), canvas.baseSize());
+		assertTrue(canvas.otherAccounts().isEmpty());
+		addAccount("Bob");
+		assertEquals(new Point(400, 50), canvas.currentLayout().bounds(bob).getLocation());
+	}
+
+	@Test
+	public void ownPartsAreLeftOutWhileLoggedOut()
+	{
+		combine(null, "");
+		addAccount("Bob");
+		assertEquals(new Dimension(168, 372), canvas.baseSize());
+		assertTrue(canvas.isWorthShowing());
+		assertFalse(canvas.currentLayout().save("").contains("Luk"));
 	}
 
 	@Test
@@ -208,8 +285,7 @@ public class CanvasTest
 		later.add(Part.INVENTORY, new Panel(), new Dimension(168, 284), new Dimension(126, 122), at -> { });
 		later.add(Part.SKILL, new Panel(), new Dimension(148, 52), new Dimension(148, 52), at -> { });
 		later.add(Part.CHAT, new Panel(), new Dimension(300, 120), new Dimension(168, 84), at -> { });
-		later.add(Part.OTHER_INVENTORIES, new Panel(), new Dimension(168, 302), new Dimension(126, 140), at -> { });
-		assertEquals(saved + ";OTHER_INVENTORIES,172,0,168,302,false", later.currentLayout().save());
+		assertEquals(saved, later.currentLayout().save());
 	}
 
 	private void fit(int scale)

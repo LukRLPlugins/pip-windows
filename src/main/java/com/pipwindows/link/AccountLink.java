@@ -54,7 +54,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import lombok.Value;
@@ -66,6 +65,8 @@ import lombok.extern.slf4j.Slf4j;
  * They all try to open the same local port. The one that gets it shows the window, and the others connect to it and send
  * it their account. When it closes, the others try for the port again. Only this computer can connect, and both sides
  * have to prove they know the key in the plugin's folder before anything is sent.
+ * <p>
+ * The other way, the client with the window only sends how the window is arranged, and which skill to watch.
  * <p>
  * Free of the client so it can be unit tested. Use a new one after stopping.
  */
@@ -80,7 +81,7 @@ public final class AccountLink
 	private static final int RETRY_MS = 3000;
 	/** How many times to retry quickly after losing the client that shows the window, before showing this one's. */
 	private static final int QUICK_TRIES = 10;
-	private static final int MAX_LINE = 4096;
+	private static final int MAX_LINE = 16_384;
 	private static final int MAX_CLIENTS = 20;
 
 	/** Gets the key. May touch the disk. */
@@ -97,10 +98,30 @@ public final class AccountLink
 		List<AccountSnapshot> others;
 	}
 
+	/** Called on other threads, and mustn't block. */
+	public interface Listener
+	{
+		void onChanged(State state);
+
+		/** The client that shows the window has rearranged it. */
+		void onWindow(SharedWindow window);
+
+		/** The user picked a skill for this account in the shared window. */
+		void onWatch(String skill);
+	}
+
+	/** What the client that shows the window sends. Either can be null. */
+	@Value
+	private static class Message
+	{
+		SharedWindow window;
+		String watch;
+	}
+
 	private final Gson gson;
 	private final int port;
 	private final Secret secret;
-	private final Consumer<State> onChanged;
+	private final Listener listener;
 	private final ExecutorService pool;
 	/** Also does all the sending, apart from introductions, so lines can't get mixed up. */
 	private final ScheduledExecutorService timer;
@@ -112,16 +133,16 @@ public final class AccountLink
 	private ServerSocket server;
 	private Writer upstream;
 	private AccountSnapshot own;
+	private SharedWindow window;
 	private int quickTries;
 	private boolean stopped;
 
-	/** @param onChanged called on another thread, and mustn't block */
-	public AccountLink(Gson gson, int port, Secret secret, Consumer<State> onChanged)
+	public AccountLink(Gson gson, int port, Secret secret, Listener listener)
 	{
 		this.gson = gson;
 		this.port = port;
 		this.secret = secret;
-		this.onChanged = onChanged;
+		this.listener = listener;
 		ThreadFactory threads = task ->
 		{
 			Thread thread = new Thread(task, "pip-windows-link");
@@ -159,6 +180,35 @@ public final class AccountLink
 		{
 			timer.execute(this::sendOwn);
 		}
+	}
+
+	/** Tells the others how the window is arranged. Does nothing unless this client is the one showing it. */
+	public synchronized void publishWindow(SharedWindow arranged)
+	{
+		if (stopped || !isShowing() || !arranged.isValid() || arranged.equals(window))
+		{
+			return;
+		}
+		window = arranged;
+		List<Writer> writers = new ArrayList<>(clients.values());
+		timer.execute(() -> writers.forEach(writer -> sendOrLeave(writer, gson.toJson(new Message(arranged, null)))));
+	}
+
+	/** Asks another account's client to watch a skill. */
+	public synchronized void watch(String account, String skill)
+	{
+		if (stopped)
+		{
+			return;
+		}
+		accounts.forEach((socket, other) ->
+		{
+			Writer writer = clients.get(socket);
+			if (writer != null && other.getName().equals(account))
+			{
+				timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, skill))));
+			}
+		});
 	}
 
 	private void join()
@@ -239,7 +289,16 @@ public final class AccountLink
 			socket.setSoTimeout(SILENCE_MS);
 			synchronized (this)
 			{
+				if (stopped)
+				{
+					return;
+				}
 				clients.put(socket, writer);
+				SharedWindow arranged = window;
+				if (arranged != null)
+				{
+					timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(arranged, null))));
+				}
 			}
 			while (true)
 			{
@@ -319,16 +378,37 @@ public final class AccountLink
 			}
 			while (true)
 			{
-				readLine(reader);
+				String line = readLine(reader);
+				if (!line.isEmpty())
+				{
+					follow(gson.fromJson(line, Message.class));
+				}
 			}
 		}
-		catch (IOException e)
+		catch (IOException | JsonParseException e)
 		{
 			log.debug("Not connected to another client", e);
 		}
 		finally
 		{
 			retry(socket);
+		}
+	}
+
+	private synchronized void follow(Message message)
+	{
+		if (stopped || message == null)
+		{
+			return;
+		}
+		if (message.getWindow() != null && message.getWindow().isValid())
+		{
+			window = message.getWindow();
+			listener.onWindow(window);
+		}
+		if (message.getWatch() != null)
+		{
+			listener.onWatch(message.getWatch());
 		}
 	}
 
@@ -400,8 +480,13 @@ public final class AccountLink
 	{
 		if (!stopped)
 		{
-			onChanged.accept(new State(upstream == null && quickTries == 0, new ArrayList<>(accounts.values())));
+			listener.onChanged(new State(isShowing(), new ArrayList<>(accounts.values())));
 		}
+	}
+
+	private boolean isShowing()
+	{
+		return upstream == null && quickTries == 0;
 	}
 
 	private void run(Runnable task)

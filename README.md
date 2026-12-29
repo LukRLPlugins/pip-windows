@@ -60,11 +60,17 @@ The window is display-only: it never sends input to the game or changes which wi
 See [docs/plan.md](docs/plan.md) for details.
 
 ## Several accounts (prototype)
-Turn on "Combine accounts" in each client, and the first one you opened shows the inventories of all of them in its window.
-The other clients hide theirs. If the first one closes, another takes over.
+Turn on "Combine accounts" in each client. The first one you opened shows every account in its window, and the others hide
+theirs. If it closes, another takes over with the same layout.
+
+- Each account has its own inventory and skill watch, with its character's name above. Move, resize and hide them like any
+  other part. Accounts that leave come back to the same place.
+- Alerts flash the account they're about, until you look at that account's client or click the window.
+- Chat is only shown for the client that has the window.
 
 Your clients only talk to each other, on your own computer. They prove to each other that they can read a key in the plugin's
-folder before sharing anything. It only shows things: nothing you do in the window reaches another client.
+folder before sharing anything. The only thing the window sends back is which skill to watch and how the window is arranged.
+Nothing you do in it reaches the game.
 
 ## Development
 Needs Java 11. `./gradlew build` builds and tests; `./gradlew run` starts a development client with the plugin loaded.

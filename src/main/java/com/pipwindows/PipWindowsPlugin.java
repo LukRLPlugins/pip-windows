@@ -28,7 +28,6 @@ package com.pipwindows;
 import com.google.inject.Provides;
 import com.pipwindows.chat.ChatDisplay;
 import com.pipwindows.inventory.InventoryDisplay;
-import com.pipwindows.inventory.OtherInventoriesDisplay;
 import com.pipwindows.link.SecretFile;
 import com.pipwindows.skill.SkillDisplay;
 import com.pipwindows.window.CanvasWindow;
@@ -63,7 +62,7 @@ public class PipWindowsPlugin extends Plugin
 	private InventoryDisplay inventoryDisplay;
 
 	@Inject
-	private OtherInventoriesDisplay otherInventoriesDisplay;
+	private AccountsDisplay accountsDisplay;
 
 	@Inject
 	private SkillDisplay skillDisplay;
@@ -84,8 +83,8 @@ public class PipWindowsPlugin extends Plugin
 		eventBus.register(skillDisplay);
 		chatDisplay.startUp();
 		eventBus.register(chatDisplay);
-		otherInventoriesDisplay.startUp(() -> SecretFile.read(getPluginDirectory()));
-		eventBus.register(otherInventoriesDisplay);
+		accountsDisplay.startUp(() -> SecretFile.read(getPluginDirectory()));
+		eventBus.register(accountsDisplay);
 	}
 
 	@Override
@@ -97,8 +96,8 @@ public class PipWindowsPlugin extends Plugin
 		skillDisplay.shutDown();
 		eventBus.unregister(chatDisplay);
 		chatDisplay.shutDown();
-		eventBus.unregister(otherInventoriesDisplay);
-		otherInventoriesDisplay.shutDown();
+		eventBus.unregister(accountsDisplay);
+		accountsDisplay.shutDown();
 		eventBus.unregister(window);
 		window.shutDown();
 		eventBus.unregister(characterName);

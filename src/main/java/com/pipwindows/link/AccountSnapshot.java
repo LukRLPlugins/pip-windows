@@ -32,18 +32,17 @@ import lombok.Value;
 public class AccountSnapshot
 {
 	private static final int MAX_NAME = 20;
-	private static final int MAX_SLOTS = 28;
 
 	String name;
-	/** One per slot, or -1 where it's empty. */
-	int[] ids;
-	int[] quantities;
-	boolean[] stackable;
+	/** Whether the user is looking at this account's client, so it needs no alerts. */
+	boolean focused;
+	Items items;
+	SkillStatus skill;
 
 	/** Whether it's safe to show, since it came from outside this client. */
 	boolean isValid()
 	{
-		return name != null && name.length() <= MAX_NAME && ids != null && quantities != null && stackable != null
-			&& ids.length <= MAX_SLOTS && quantities.length == ids.length && stackable.length == ids.length;
+		return name != null && !name.isEmpty() && name.length() <= MAX_NAME && name.matches("[^,;@]*")
+			&& items != null && items.isValid() && skill != null && skill.isValid();
 	}
 }

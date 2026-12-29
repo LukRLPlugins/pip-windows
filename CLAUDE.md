@@ -28,7 +28,10 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   sprites (loaded at runtime with `SpriteManager`, never bundled) and text colours. Displays paint only their content.
 - `link/AccountLink`: joins the clients on this computer. Whoever opens the local port shows the window, the rest send it their
   account, and they race for the port when it closes. Prototype: ask RuneLite's developers before it goes to the Hub.
-  Never send input or commands over it.
+  Never send anything over it that acts on the game.
+- `AccountsDisplay`: runs the link. `OtherInventories` and `OtherSkills` show what arrives. A `Part` is one kind of display for
+  one account, and own parts have an empty account name. The shared layout is saved by character name (`combinedParts`), so
+  every client can load it, and only the client with the window changes it.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
 - `window/DropDown`: a list opened from the window. Swing menus don't work here, since they close on focus loss.

@@ -128,7 +128,7 @@ public class LayoutTest
 		Random random = new Random(1);
 		for (int i = 0; i < 2000; i++)
 		{
-			Part part = Part.values()[random.nextInt(3)];
+			Part part = Part.OWN.get(random.nextInt(3));
 			layout.setBounds(part, new Rectangle(random.nextInt(500), random.nextInt(500), 50 + random.nextInt(400),
 				50 + random.nextInt(400)));
 			layout.settle(part);
@@ -150,9 +150,9 @@ public class LayoutTest
 
 	private void assertNoOverlap()
 	{
-		for (Part a : Part.values())
+		for (Part a : Part.OWN)
 		{
-			for (Part b : Part.values())
+			for (Part b : Part.OWN)
 			{
 				Rectangle other = layout.bounds(b);
 				assertFalse(a != b && layout.bounds(a).intersects(other));

@@ -48,7 +48,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.util.AsyncBufferedImage;
 
-/** Reads the inventory on the client thread and shows it on the Swing thread. */
+/** Reads this account's inventory on the client thread and shows it on the Swing thread. */
 @Singleton
 public class InventoryDisplay
 {

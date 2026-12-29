@@ -79,7 +79,7 @@ public interface PipWindowsConfig extends Config
 	@ConfigItem(
 		keyName = "combineAccounts",
 		name = "Combine accounts",
-		description = "Show the inventories of accounts in your other clients in one window. Turn it on in each client."
+		description = "Show the inventory and skilling of the accounts in all your clients in one window. Turn it on in each client."
 			+ " Your clients only talk to each other, on this computer",
 		position = 3
 	)

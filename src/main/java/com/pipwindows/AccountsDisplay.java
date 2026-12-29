@@ -23,22 +23,21 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package com.pipwindows.inventory;
+package com.pipwindows;
 
 import com.google.gson.Gson;
-import com.pipwindows.CharacterName;
-import com.pipwindows.GameStates;
-import com.pipwindows.PipWindowsConfig;
+import com.pipwindows.inventory.OtherInventories;
 import com.pipwindows.link.AccountLink;
 import com.pipwindows.link.AccountSnapshot;
+import com.pipwindows.link.Items;
+import com.pipwindows.link.SharedWindow;
+import com.pipwindows.link.SkillStatus;
+import com.pipwindows.skill.OtherSkills;
+import com.pipwindows.skill.SkillDisplay;
 import com.pipwindows.window.CanvasWindow;
-import com.pipwindows.window.GameSkin;
-import com.pipwindows.window.Part;
-import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
@@ -52,23 +51,27 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.util.AsyncBufferedImage;
+import net.runelite.client.ui.ClientUI;
 
 /**
- * Shows the inventories of accounts in other clients, or sends this one's to the client that shows them. Does nothing
- * unless the user turned it on.
+ * Shows the accounts in other clients, or sends this one's to the client that shows them. Does nothing unless the user
+ * turned it on.
  */
 @Singleton
-public class OtherInventoriesDisplay
+public class AccountsDisplay
 {
 	/** Any free port would do, as long as it's the same in every client. */
 	private static final int PORT = 47391;
+	private static final int INVENTORY_SLOTS = 28;
 
 	@Inject
 	private Client client;
 
 	@Inject
 	private ClientThread clientThread;
+
+	@Inject
+	private ClientUI clientUi;
 
 	@Inject
 	private ItemManager itemManager;
@@ -86,36 +89,49 @@ public class OtherInventoriesDisplay
 	private CanvasWindow window;
 
 	@Inject
-	private GameSkin skin;
+	private SkillDisplay skillDisplay;
+
+	@Inject
+	private OtherInventories otherInventories;
+
+	@Inject
+	private OtherSkills otherSkills;
 
 	private AccountLink.Secret secret;
+	/** Changed on the Swing thread only. */
+	private volatile AccountLink link;
 
 	// Client thread only
 	private AccountSnapshot sent;
 
 	// Swing thread only
-	private OtherInventoriesPanel panel;
-	private volatile AccountLink link;
+	private boolean open;
 
+	/** Call after the window's own parts are added. */
 	public void startUp(AccountLink.Secret secret)
 	{
 		this.secret = secret;
 		SwingUtilities.invokeLater(() ->
 		{
-			panel = new OtherInventoriesPanel(skin);
-			window.add(Part.OTHER_INVENTORIES, panel, OtherInventoriesPanel.baseSize(config.inventoryStyle()),
-				OtherInventoriesPanel.minSize(config.inventoryStyle()), on -> { }, at -> { });
-			window.setAvailable(Part.OTHER_INVENTORIES, false);
+			open = true;
+			otherSkills.setOnPicked((account, skill) ->
+			{
+				if (link != null)
+				{
+					link.watch(account, skill);
+				}
+			});
 			applyConfig();
 		});
 	}
 
+	/** Call before the window closes. */
 	public void shutDown()
 	{
 		SwingUtilities.invokeLater(() ->
 		{
 			stop();
-			panel = null;
+			open = false;
 		});
 	}
 
@@ -149,13 +165,19 @@ public class OtherInventoriesDisplay
 	/** @return null until the game has sent the character's name */
 	private AccountSnapshot read()
 	{
-		if (characterName.get().isEmpty())
+		SkillStatus skill = skillDisplay.getStatus();
+		if (characterName.get().isEmpty() || skill == null)
 		{
 			return null;
 		}
+		return new AccountSnapshot(characterName.get(), clientUi.isFocused(), readItems(), skill);
+	}
+
+	private Items readItems()
+	{
 		ItemContainer container = client.getItemContainer(InventoryID.INV);
 		Item[] items = container == null ? new Item[0] : container.getItems();
-		int slots = Math.min(items.length, InventorySnapshot.SLOTS);
+		int slots = Math.min(items.length, INVENTORY_SLOTS);
 		int[] ids = new int[slots];
 		int[] quantities = new int[slots];
 		boolean[] stackable = new boolean[slots];
@@ -168,7 +190,7 @@ public class OtherInventoriesDisplay
 			stackable[slot] = !empty
 				&& (item.getQuantity() > 1 || itemManager.getItemComposition(item.getId()).isStackable());
 		}
-		return new AccountSnapshot(characterName.get(), ids, quantities, stackable);
+		return new Items(ids, quantities, stackable);
 	}
 
 	private void send(AccountSnapshot account)
@@ -183,36 +205,35 @@ public class OtherInventoriesDisplay
 
 	private void applyConfig()
 	{
-		if (panel == null)
+		if (!open)
 		{
 			return;
 		}
-		panel.configure(config.inventoryStyle(), config.inventoryWarnAt());
-		window.setUsualSize(Part.OTHER_INVENTORIES, OtherInventoriesPanel.baseSize(config.inventoryStyle()),
-			OtherInventoriesPanel.minSize(config.inventoryStyle()));
-		window.setOthersIncluded(config.combineAccounts());
+		otherInventories.applyConfig();
 		if (config.combineAccounts() && link == null)
 		{
-			AccountLink[] started = new AccountLink[1];
-			started[0] = new AccountLink(gson, PORT, secret, state -> SwingUtilities.invokeLater(() ->
-			{
-				if (link == started[0])
-				{
-					show(state);
-				}
-			}));
-			link = started[0];
-			link.start();
-			// Makes the next game tick send everything
-			clientThread.invokeLater(() ->
-			{
-				sent = null;
-			});
+			start();
 		}
 		else if (!config.combineAccounts() && link != null)
 		{
 			stop();
 		}
+	}
+
+	private void start()
+	{
+		LinkListener listener = new LinkListener();
+		AccountLink started = new AccountLink(gson, PORT, secret, listener);
+		listener.link = started;
+		link = started;
+		window.setCombined(true, started::publishWindow);
+		started.publishWindow(window.shared());
+		started.start();
+		// Makes the next game tick send everything
+		clientThread.invokeLater(() ->
+		{
+			sent = null;
+		});
 	}
 
 	private void stop()
@@ -222,49 +243,59 @@ public class OtherInventoriesDisplay
 			link.stop();
 			link = null;
 			show(new AccountLink.State(true, new ArrayList<>()));
+			window.setCombined(false, shared -> { });
 		}
 	}
 
 	private void show(AccountLink.State state)
 	{
-		if (panel == null)
-		{
-			return;
-		}
-		List<AccountSnapshot> others = new ArrayList<>(state.getOthers());
-		others.sort(Comparator.comparing(AccountSnapshot::getName));
-		List<String> names = new ArrayList<>();
-		List<InventorySnapshot> inventories = new ArrayList<>();
-		for (AccountSnapshot other : others)
-		{
-			names.add(other.getName());
-			inventories.add(new InventorySnapshot(images(other)));
-		}
-		panel.setInventories(names, inventories);
-		window.setAvailable(Part.OTHER_INVENTORIES, !others.isEmpty());
+		// First, so that what follows is saved if this client is the one showing it
 		window.setShownElsewhere(!state.isShowing());
+		Map<String, AccountSnapshot> others = new TreeMap<>();
+		state.getOthers().forEach(other -> others.put(other.getName(), other));
+		// It can still be listed for a moment while the same character moves between clients
+		others.remove(characterName.get());
+		otherInventories.keepOnly(others.keySet());
+		otherSkills.keepOnly(others.keySet());
+		others.forEach((name, other) ->
+		{
+			otherInventories.show(name, other.getItems(), other.isFocused());
+			otherSkills.show(name, other.getSkill(), other.isFocused());
+		});
 	}
 
-	private BufferedImage[] images(AccountSnapshot account)
+	/** Passes news from the link to the Swing thread, unless it has been replaced since. */
+	private class LinkListener implements AccountLink.Listener
 	{
-		BufferedImage[] images = new BufferedImage[InventorySnapshot.SLOTS];
-		Arrays.setAll(images, slot ->
+		private AccountLink link;
+
+		private void run(Runnable task)
 		{
-			if (slot >= account.getIds().length || account.getIds()[slot] < 0 || account.getQuantities()[slot] <= 0)
+			SwingUtilities.invokeLater(() ->
 			{
-				return null;
-			}
-			AsyncBufferedImage image = itemManager.getImage(account.getIds()[slot], account.getQuantities()[slot],
-				account.getStackable()[slot]);
-			image.onLoaded(() -> SwingUtilities.invokeLater(() ->
-			{
-				if (panel != null)
+				if (AccountsDisplay.this.link == link)
 				{
-					panel.repaint();
+					task.run();
 				}
-			}));
-			return image;
-		});
-		return images;
+			});
+		}
+
+		@Override
+		public void onChanged(AccountLink.State state)
+		{
+			run(() -> show(state));
+		}
+
+		@Override
+		public void onWindow(SharedWindow shared)
+		{
+			run(() -> window.follow(shared));
+		}
+
+		@Override
+		public void onWatch(String skill)
+		{
+			run(() -> skillDisplay.choose(skill));
+		}
 	}
 }

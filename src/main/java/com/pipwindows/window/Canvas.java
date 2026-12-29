@@ -33,9 +33,11 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.util.EnumMap;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import javax.swing.JComponent;
@@ -56,6 +58,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	/** How far either side of an edge it can be grabbed. */
 	private static final int REACH = 2;
 	private static final int EDGE_WIDTH = 2;
+	private static final int NAME_HEIGHT = 16;
 	private static final Color SHADE = new Color(0, 0, 0, 110);
 
 	private static final class Item
@@ -63,17 +66,31 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		private PartPanel content;
 		private Dimension usual;
 		private Dimension min;
+		/** Whose it is, to write above it. Empty for no name. */
+		private String name = "";
 		private boolean available = true;
 		private boolean lit;
 		private Consumer<Point> onClicked;
+
+		private int nameHeight()
+		{
+			return name.isEmpty() ? 0 : NAME_HEIGHT;
+		}
+
+		private Dimension withName(Dimension size)
+		{
+			return new Dimension(size.width, size.height + nameHeight());
+		}
 	}
 
 	private final GameSkin skin;
 	private final Runnable onResizing;
 	private final Runnable onArranged;
-	private final Map<Part, Item> items = new EnumMap<>(Part.class);
+	private final Map<Part, Item> items = new TreeMap<>();
 	private Layout layout = new Layout();
 	private boolean editing;
+	/** Whether to leave out this client's own account, because it's logged out while others are shown. */
+	private boolean ownAway;
 	private Dimension baseSize = new Dimension(MIN_WIDTH, HINT_HEIGHT);
 	/** The top left of what's visible, which isn't 0, 0 while a part there is waiting to appear. */
 	private Point origin = new Point();
@@ -102,9 +119,56 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		item.usual = usual;
 		item.min = min;
 		item.onClicked = onClicked;
+		item.name = part.getAccount();
 		items.put(part, item);
 		add(content);
 		arrange(null);
+	}
+
+	/** Takes out a part whose account has gone. Its place is remembered. */
+	void remove(Part part)
+	{
+		Item item = items.remove(part);
+		if (item != null)
+		{
+			remove(item.content);
+			layout.setAway(part, true);
+			if (part == dragged || resizing)
+			{
+				stopDragging();
+			}
+			refresh();
+		}
+	}
+
+	/**
+	 * Sets the name to write above this client's own parts. The layout should be set afterwards.
+	 *
+	 * @param name empty while logged out, or null when accounts aren't combined and need no names
+	 */
+	void setOwnName(String name)
+	{
+		ownAway = name != null && name.isEmpty();
+		items.forEach((part, item) ->
+		{
+			if (part.isOwn())
+			{
+				item.name = name == null ? "" : name;
+			}
+		});
+	}
+
+	/** The accounts from other clients that have parts here. */
+	Set<String> otherAccounts()
+	{
+		Set<String> accounts = new TreeSet<>();
+		items.keySet().stream().filter(part -> !part.isOwn()).forEach(part -> accounts.add(part.getAccount()));
+		return accounts;
+	}
+
+	Set<Part> parts()
+	{
+		return new TreeSet<>(items.keySet());
 	}
 
 	Layout currentLayout()
@@ -133,7 +197,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		}
 		item.usual = usual;
 		item.min = min;
-		layout.setBounds(part, new Rectangle(layout.bounds(part).getLocation(), usual));
+		layout.setBounds(part, new Rectangle(layout.bounds(part).getLocation(), item.withName(usual)));
 		arrange(null);
 		return true;
 	}
@@ -226,23 +290,22 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	private void arrange(Part fixed)
 	{
 		// While parts are still being added, settling would shift the ones that are here into the gaps
-		if (items.size() == Part.values().length)
+		if (items.keySet().containsAll(Part.OWN))
 		{
-			items.forEach((part, item) -> layout.fill(part, item.usual, item.min));
+			items.forEach((part, item) ->
+			{
+				layout.place(part, item.withName(item.usual));
+				layout.setAway(part, part.isOwn() && ownAway);
+				layout.fill(part, item.withName(item.usual), item.withName(item.min));
+			});
 			layout.settle(fixed);
 		}
 		refresh();
 	}
 
-	/** Whether a part is turned on and has something to show. */
-	boolean isShowing(Part part)
-	{
-		return items.containsKey(part) && items.get(part).available && layout.isShown(part);
-	}
-
 	private boolean isVisible(Part part)
 	{
-		return layout.isShown(part) && (editing || items.get(part).available);
+		return layout.isShown(part) && !layout.isAway(part) && (editing || items.get(part).available);
 	}
 
 	/** Works out the size again from what's visible. */
@@ -303,8 +366,8 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	/** The edge or corner at a point, or null: a part's in edit mode, otherwise the window's, which is around the title too. */
 	private EdgeDrag edgeAt(Point at)
 	{
-		Map<Part, Rectangle> parts = new EnumMap<>(Part.class);
-		Map<Part, Dimension> mins = new EnumMap<>(Part.class);
+		Map<Part, Rectangle> parts = new TreeMap<>();
+		Map<Part, Dimension> mins = new TreeMap<>();
 		Rectangle all = null;
 		for (Part part : items.keySet())
 		{
@@ -312,7 +375,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			{
 				Rectangle bounds = layout.bounds(part);
 				parts.put(part, bounds);
-				mins.put(part, items.get(part).min);
+				mins.put(part, items.get(part).withName(items.get(part).min));
 				all = all == null ? bounds : all.union(bounds);
 			}
 		}
@@ -486,7 +549,13 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	@Override
 	public void doLayout()
 	{
-		items.forEach((part, item) -> item.content.place(onScreen(layout.bounds(part)), scale()));
+		items.forEach((part, item) ->
+		{
+			Rectangle bounds = layout.bounds(part);
+			bounds.y += item.nameHeight();
+			bounds.height -= item.nameHeight();
+			item.content.place(onScreen(bounds), scale());
+		});
 	}
 
 	@Override
@@ -504,6 +573,10 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 					GameFrame.paintAlert(g, skin, new Rectangle(bounds.x - origin.x, bounds.y - origin.y,
 						bounds.width, bounds.height));
 				}
+				if (item.nameHeight() > 0 && isVisible(part))
+				{
+					paintName(g, item, layout.bounds(part));
+				}
 			});
 			if (items.keySet().stream().noneMatch(layout::isShown))
 			{
@@ -515,6 +588,14 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		{
 			g.dispose();
 		}
+	}
+
+	private void paintName(Graphics2D g, Item item, Rectangle bounds)
+	{
+		FontMetrics metrics = g.getFontMetrics(FontManager.getRunescapeBoldFont());
+		GameSkin.drawText(g, item.name, FontManager.getRunescapeBoldFont(), item.lit ? Color.WHITE : GameSkin.ORANGE,
+			bounds.x - origin.x + Math.max(0, (bounds.width - metrics.stringWidth(item.name)) / 2),
+			bounds.y - origin.y + (NAME_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
 	}
 
 	@Override
