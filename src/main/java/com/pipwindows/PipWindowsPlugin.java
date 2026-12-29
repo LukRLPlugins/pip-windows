@@ -38,7 +38,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
 @PluginDescriptor(
-	name = "Luk's Interesting PiP",
+	name = "Luk's Odd Pop-out Window",
 	description = "A small always-on-top window for your inventory, skilling and chat, arranged how you like",
 	tags = {"pip", "picture", "window", "popout", "afk", "inventory", "full", "skilling", "chat"}
 )

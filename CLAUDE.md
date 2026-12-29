@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# Luk's Interesting PiP — project guide
+# Luk's Odd Pop-out Window — project guide
 
 One small always-on-top window per client, with inventory, skill watch and chat parts the user can arrange. **Target: Plugin Hub.** Every change must pass
 AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope, constraints and build order: `docs/plan.md`.

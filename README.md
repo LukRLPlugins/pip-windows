@@ -1,4 +1,4 @@
-# Luk's Interesting PiP
+# Luk's Odd Pop-out Window
 
 A RuneLite plugin that opens a small always-on-top window with your inventory, skilling and chat, arranged how you
 like, so you can keep an eye on the game while doing something else.
