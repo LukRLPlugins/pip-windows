@@ -26,6 +26,10 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 - `window/DropDown`: a list opened from a window. Swing menus don't work here, since they close on focus loss.
 - `skill/SkillDetector`: picks the skill when set to auto-detect. Animations decide; XP only settles shared animations.
 - `skill/WatchedSkill`: animations per skill, from gameval constants. Never let users enter IDs, and never add Agility.
+- `chat/ChatCapture`: draws the latest messages from `Client.getMessages()`. Its tabs filter only our window; never change the
+  game's own chat tabs or filters.
+- Never move, hide, redraw or otherwise touch other plugins' overlays or infoboxes: the Plugin Hub rejects plugins that
+  manipulate RuneLite's core UI.
 - Config group `pipwindows`; keys are prefixed with the display name and permanent once released.
 
 ## Style

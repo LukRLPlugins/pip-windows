@@ -22,6 +22,17 @@ on it while doing something else.
 - "Idle after" sets how long to wait first (3 seconds by default); raise it if you get false alerts.
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
 
+## Chat window
+- Shows your latest messages in the game's colours. Turn it on in the plugin's settings and choose how many lines.
+- Tabs along the bottom filter it like the game's: All, Game, Public, Private, Channel, Clan and Trade. The choice is
+  remembered per character. Clicking a tab only changes this window, not the chatbox in the game.
+- "Only for new messages" hides the window until a message arrives, then shows it for 15 seconds.
+- **Privacy:** the window stays on top of other programs, so private messages can be seen if you stream or share your
+  screen.
+- Messages you hide in the game, such as with its filtered or friends-only options or the Chat Filter plugin, can still
+  appear here.
+- It only shows messages; you can't type in it.
+
 The windows use the game's own interface graphics, so they look like part of Old School RuneScape.
 
 Each window has your character's name at the top, so you can tell them apart with several clients open. Turn it off with

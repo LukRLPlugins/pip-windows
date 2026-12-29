@@ -42,6 +42,9 @@ public class GameSkin
 {
 	public static final int INVENTORY_ICON = SpriteID.SideIcons.INVENTORY;
 	public static final int STATS_ICON = SpriteID.SideIcons.STATS;
+	public static final int CHAT_BACKGROUND = SpriteID.CHAT_BACKGROUND;
+	public static final int CHAT_TAB = SpriteID.ChatTabButton.BUTTON;
+	public static final int CHAT_TAB_SELECTED = SpriteID.ChatTabButton.SELECTED;
 	static final int BACKGROUND = SpriteID.TRADEBACKING;
 	static final int ALERT_BACKGROUND = SpriteID.TRADEBACKING_RED;
 	static final int TOP_LEFT = SpriteID.Steelborder.TOP_LEFT;
@@ -52,7 +55,8 @@ public class GameSkin
 	static final int EDGE_RIGHT = SpriteID.Steelborder2.EDGE_RIGHT;
 	static final int DIVIDER = SpriteID.V2BordersSlim.HORIZONTAL_A;
 	private static final int[] SPRITES = {INVENTORY_ICON, STATS_ICON, BACKGROUND, ALERT_BACKGROUND, TOP_LEFT,
-		TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, EDGE_TOP, EDGE_RIGHT, DIVIDER};
+		TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, EDGE_TOP, EDGE_RIGHT, DIVIDER, CHAT_BACKGROUND, CHAT_TAB,
+		CHAT_TAB_SELECTED};
 
 	public static final Color ORANGE = new Color(0xFF981F);
 	public static final Color YELLOW = new Color(0xFFFF00);

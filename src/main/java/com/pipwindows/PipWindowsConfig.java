@@ -66,6 +66,13 @@ public interface PipWindowsConfig extends Config
 	)
 	String SKILL = "skill";
 
+	@ConfigSection(
+		name = "Chat window",
+		description = "A window showing your latest chat messages",
+		position = 3
+	)
+	String CHAT = "chat";
+
 	@ConfigItem(
 		keyName = "inventoryEnabled",
 		name = "Enabled",
@@ -241,6 +248,70 @@ public interface PipWindowsConfig extends Config
 		position = 5
 	)
 	default int skillOpacity()
+	{
+		return 100;
+	}
+
+	@ConfigItem(
+		keyName = "chatEnabled",
+		name = "Enabled",
+		description = "Show the chat window while logged in. Click a tab in the window to filter it."
+			+ "<br>It stays on top of other programs, so take care with private messages when sharing your screen",
+		section = CHAT,
+		position = 0
+	)
+	default boolean chatEnabled()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "chatShowWhen",
+		name = "Show",
+		description = "Show the window all the time, or only while RuneLite isn't the focused window",
+		section = CHAT,
+		position = 1
+	)
+	default ShowWhen chatShowWhen()
+	{
+		return ShowWhen.ALWAYS;
+	}
+
+	@ConfigItem(
+		keyName = "chatOnlyWhenNew",
+		name = "Only for new messages",
+		description = "Hide the window until a message arrives in the chosen tab, then show it for 15 seconds",
+		section = CHAT,
+		position = 2
+	)
+	default boolean chatOnlyWhenNew()
+	{
+		return false;
+	}
+
+	@Range(min = 2, max = 20)
+	@ConfigItem(
+		keyName = "chatLines",
+		name = "Lines",
+		description = "How many lines of chat to show",
+		section = CHAT,
+		position = 3
+	)
+	default int chatLines()
+	{
+		return 6;
+	}
+
+	@Range(min = 20, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "chatOpacity",
+		name = "Opacity",
+		description = "How solid the window is",
+		section = CHAT,
+		position = 4
+	)
+	default int chatOpacity()
 	{
 		return 100;
 	}

@@ -9,6 +9,8 @@
   must flash the PiP window itself.
 - **No Agility** in skill watch (AFK agility aids are rejected), and no combat or boss alerts.
 - **No user-entered animation IDs** (ID-based plugins are rejected). Ship a fixed list.
+- **Leave other plugins' overlays alone.** RuneLite rejects plugins that manipulate overlays or infoboxes (rule added
+  October 2026). Ask its developers before building anything that copies them.
 - **No click-through windows:** they need native code, which the Hub forbids.
 
 ## Displays
@@ -16,7 +18,8 @@
 |---|---|---|
 | Inventory | Item grid or slot count; colour and alert when nearly full or full | v1 |
 | Skill watch | Chosen skill, active or idle, idle time, XP gained | v1 |
-| Game view | Live client image, whole or cropped (chatbox, minimap) | v1.1 |
+| Chat | Latest messages, with filter tabs like the game's | v1 |
+| Game view | Live client image, whole or cropped (minimap) | v1.1 |
 | Vitals | HP, prayer, run energy, special attack | v1.2 |
 | Session | XP per hour, actions to next level | v1.2 |
 | Timers | Boosts and potion durations | Later |
@@ -38,6 +41,7 @@ and an optional flashing border around the monitor edge.
   minimized
 - [ ] Inventory alerts (built, needs an in-game test)
 - [ ] Skill watch for the first eight skills (built, needs an in-game test)
+- [ ] Chat window with filter tabs (built, needs an in-game test)
 - [ ] Sidebar panel, screenshots, icon
 - [ ] v1 Hub submission
 - [ ] Game view (v1.1), with a frame-rate limit
