@@ -63,6 +63,7 @@ final class Layout
 		for (Part part : Part.values())
 		{
 			Slot slot = new Slot();
+			slot.x = part.defaultLeft;
 			slot.y = part.defaultTop;
 			slot.shown = part.shownAtFirst;
 			slots.put(part, slot);

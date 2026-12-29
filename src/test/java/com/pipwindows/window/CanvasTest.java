@@ -41,6 +41,7 @@ public class CanvasTest
 	private final Panel inventory = new Panel();
 	private final Panel skill = new Panel();
 	private final Panel chat = new Panel();
+	private final Panel others = new Panel();
 	private int saves;
 	private int scale = 1;
 	private Point clicked;
@@ -52,6 +53,7 @@ public class CanvasTest
 		canvas.add(Part.INVENTORY, inventory, new Dimension(168, 284), new Dimension(126, 122), at -> { });
 		canvas.add(Part.SKILL, skill, new Dimension(148, 52), new Dimension(148, 52), at -> clicked = at);
 		canvas.add(Part.CHAT, chat, new Dimension(300, 120), new Dimension(168, 84), at -> { });
+		canvas.add(Part.OTHER_INVENTORIES, others, new Dimension(168, 302), new Dimension(126, 140), at -> { });
 		fit(1);
 	}
 
@@ -176,6 +178,28 @@ public class CanvasTest
 	}
 
 	@Test
+	public void otherAccountsGoBesideTheRestWithoutMovingThem()
+	{
+		canvas.setShown(Part.OTHER_INVENTORIES, true);
+		assertEquals(new Rectangle(0, 0, 168, 284), canvas.currentLayout().bounds(Part.INVENTORY));
+		assertEquals(new Rectangle(0, 288, 148, 52), canvas.currentLayout().bounds(Part.SKILL));
+		assertEquals(new Rectangle(172, 0, 168, 302), canvas.currentLayout().bounds(Part.OTHER_INVENTORIES));
+		canvas.setAvailable(Part.OTHER_INVENTORIES, false);
+		assertFalse(canvas.isShowing(Part.OTHER_INVENTORIES));
+		assertEquals(new Dimension(168, 340), canvas.baseSize());
+	}
+
+	@Test
+	public void otherAccountsGoBelowPartsThatAreInTheWay()
+	{
+		canvas.setLayout(Layout.load("INVENTORY,0,0,168,284,true;SKILL,172,0,148,52,true;CHAT,0,288,320,120,true"));
+		canvas.setShown(Part.OTHER_INVENTORIES, true);
+		assertEquals(new Rectangle(172, 0, 148, 52), canvas.currentLayout().bounds(Part.SKILL));
+		assertEquals(new Rectangle(0, 288, 320, 120), canvas.currentLayout().bounds(Part.CHAT));
+		assertEquals(new Rectangle(0, 412, 168, 302), canvas.currentLayout().bounds(Part.OTHER_INVENTORIES));
+	}
+
+	@Test
 	public void addingPartsKeepsASavedLayout()
 	{
 		Canvas later = new Canvas(new GameSkin(), () -> { }, () -> { });
@@ -184,7 +208,8 @@ public class CanvasTest
 		later.add(Part.INVENTORY, new Panel(), new Dimension(168, 284), new Dimension(126, 122), at -> { });
 		later.add(Part.SKILL, new Panel(), new Dimension(148, 52), new Dimension(148, 52), at -> { });
 		later.add(Part.CHAT, new Panel(), new Dimension(300, 120), new Dimension(168, 84), at -> { });
-		assertEquals(saved, later.currentLayout().save());
+		later.add(Part.OTHER_INVENTORIES, new Panel(), new Dimension(168, 302), new Dimension(126, 140), at -> { });
+		assertEquals(saved + ";OTHER_INVENTORIES,172,0,168,302,false", later.currentLayout().save());
 	}
 
 	private void fit(int scale)

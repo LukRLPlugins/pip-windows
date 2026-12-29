@@ -31,12 +31,15 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum Part
 {
-	INVENTORY("Inventory", 0, true),
-	SKILL("Skill watch", 288, true),
+	INVENTORY("Inventory", 0, 0, true),
+	SKILL("Skill watch", 0, 288, true),
 	/** Off at first, because it can show private messages on top of other programs. */
-	CHAT("Chat", 344, false);
+	CHAT("Chat", 0, 344, false),
+	/** Shown or not by the setting for combining accounts, rather than from the menu. */
+	OTHER_INVENTORIES("Other accounts", 172, 0, false);
 
 	private final String label;
+	final int defaultLeft;
 	final int defaultTop;
 	final boolean shownAtFirst;
 

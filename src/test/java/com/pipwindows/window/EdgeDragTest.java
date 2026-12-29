@@ -52,6 +52,7 @@ public class EdgeDragTest
 		mins.put(Part.INVENTORY, new Dimension(126, 122));
 		mins.put(Part.SKILL, new Dimension(148, 52));
 		mins.put(Part.CHAT, new Dimension(168, 84));
+		mins.put(Part.OTHER_INVENTORIES, new Dimension(126, 140));
 	}
 
 	@Test

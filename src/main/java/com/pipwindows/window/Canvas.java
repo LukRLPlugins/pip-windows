@@ -234,6 +234,12 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		refresh();
 	}
 
+	/** Whether a part is turned on and has something to show. */
+	boolean isShowing(Part part)
+	{
+		return items.containsKey(part) && items.get(part).available && layout.isShown(part);
+	}
+
 	private boolean isVisible(Part part)
 	{
 		return layout.isShown(part) && (editing || items.get(part).available);

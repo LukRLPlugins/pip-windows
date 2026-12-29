@@ -76,6 +76,18 @@ public interface PipWindowsConfig extends Config
 		return 100;
 	}
 
+	@ConfigItem(
+		keyName = "combineAccounts",
+		name = "Combine accounts",
+		description = "Show the inventories of accounts in your other clients in one window. Turn it on in each client."
+			+ " Your clients only talk to each other, on this computer",
+		position = 3
+	)
+	default boolean combineAccounts()
+	{
+		return false;
+	}
+
 	@ConfigSection(
 		name = "Inventory",
 		description = "Show or hide it from the menu in the window's title bar",

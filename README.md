@@ -59,6 +59,13 @@ The window is display-only: it never sends input to the game or changes which wi
 
 See [docs/plan.md](docs/plan.md) for details.
 
+## Several accounts (prototype)
+Turn on "Combine accounts" in each client, and the first one you opened shows the inventories of all of them in its window.
+The other clients hide theirs. If the first one closes, another takes over.
+
+Your clients only talk to each other, on your own computer. They prove to each other that they can read a key in the plugin's
+folder before sharing anything. It only shows things: nothing you do in the window reaches another client.
+
 ## Development
 Needs Java 11. `./gradlew build` builds and tests; `./gradlew run` starts a development client with the plugin loaded.
 

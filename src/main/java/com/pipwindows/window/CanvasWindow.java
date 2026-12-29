@@ -91,6 +91,9 @@ public class CanvasWindow
 	private GameSkin skin;
 
 	private volatile boolean loggedIn;
+	/** Whether another client is showing this account in its window. */
+	private boolean shownElsewhere;
+	private boolean othersIncluded;
 	/** A copy of which parts the layout shows, for other threads. Never changed in place. */
 	private volatile Set<Part> shownParts = EnumSet.noneOf(Part.class);
 
@@ -189,6 +192,34 @@ public class CanvasWindow
 		resize();
 	}
 
+	/** Sets whether another client is showing this account, so this window isn't needed. */
+	public void setShownElsewhere(boolean shownElsewhere)
+	{
+		this.shownElsewhere = shownElsewhere;
+		update();
+	}
+
+	/** Sets whether the layout has a place for other accounts. */
+	public void setOthersIncluded(boolean included)
+	{
+		othersIncluded = included;
+		if (includeOthers())
+		{
+			layoutChanged();
+		}
+	}
+
+	/** @return whether that changed the layout */
+	private boolean includeOthers()
+	{
+		if (canvas.currentLayout().isShown(Part.OTHER_INVENTORIES) == othersIncluded)
+		{
+			return false;
+		}
+		canvas.setShown(Part.OTHER_INVENTORIES, othersIncluded);
+		return true;
+	}
+
 	/** Starts flashing a part, unless the user is already looking at the game. */
 	public void flash(Part part, FlashStyle style)
 	{
@@ -266,7 +297,9 @@ public class CanvasWindow
 		frame.setTitle(canvas.isEditing() ? "Editing" : config.showCharacterName() ? characterName.get() : "",
 			canvas.isEditing());
 		boolean focused = clientUi.isFocused();
-		boolean wanted = loggedIn && canvas.isWorthShowing();
+		// The other accounts are still worth seeing while this one is logged out
+		boolean wanted = !shownElsewhere && (loggedIn || canvas.isShowing(Part.OTHER_INVENTORIES))
+			&& canvas.isWorthShowing();
 		if (focused || !wanted)
 		{
 			// Back in the game (or nothing left to show), so the alerts have done their job
@@ -312,7 +345,8 @@ public class CanvasWindow
 		List<String> rows = new ArrayList<>();
 		rows.add("Edit");
 		rows.add("Text size");
-		for (Part part : Part.values())
+		List<Part> parts = new ArrayList<>(EnumSet.complementOf(EnumSet.of(Part.OTHER_INVENTORIES)));
+		for (Part part : parts)
 		{
 			rows.add((canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase());
 		}
@@ -330,14 +364,15 @@ public class CanvasWindow
 				openTitleList(TEXT_SIZES, TEXT_SCALES.indexOf(window.scale()),
 					size -> window.setScale(TEXT_SCALES.get(size)));
 			}
-			else if (part < Part.values().length)
+			else if (part < parts.size())
 			{
-				canvas.setShown(Part.values()[part], !canvas.currentLayout().isShown(Part.values()[part]));
+				canvas.setShown(parts.get(part), !canvas.currentLayout().isShown(parts.get(part)));
 				layoutChanged();
 			}
 			else
 			{
 				canvas.setLayout(new Layout());
+				includeOthers();
 				layoutChanged();
 			}
 		});
@@ -410,6 +445,7 @@ public class CanvasWindow
 			: ownOld != null ? Layout.loadOld(ownOld)
 			: shared != null ? Layout.load(shared)
 			: Layout.loadOld(configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LAYOUT)));
+		includeOthers();
 		publishShownParts();
 		resize();
 	}
