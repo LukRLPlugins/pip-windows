@@ -3,7 +3,7 @@
 A RuneLite plugin that opens a small always-on-top window with your inventory, skilling and chat, arranged how you
 like, so you can keep an eye on the game while doing something else.
 
-**Status: early prototype. Not on the Plugin Hub yet.**
+Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 
 ## The window
 - Use the menu at the right of the title bar to show or hide each part, edit the layout, change the text size or reset the

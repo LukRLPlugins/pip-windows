@@ -47,5 +47,6 @@ and an optional flashing border around the monitor edge.
 - [x] One window per character with parts the user can arrange. Confirmed in-game 2026-12-29
 - [x] Icon
 - [ ] Screenshots
-- [ ] v1 Hub submission
+- [x] v1 Hub submission. Merged 2026-12-29
+- [x] Resizing by the edges, Edit mode and the Group tab. Confirmed in-game 2026-12-29
 - [ ] Game view (v1.1), with a frame-rate limit
