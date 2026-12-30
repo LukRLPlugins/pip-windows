@@ -316,7 +316,7 @@ public class CanvasWindow
 		{
 			rows.add((canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase());
 		}
-		rows.add("Reset layout");
+		rows.add("Reset to default");
 
 		openTitleList(rows, -1, picked ->
 		{
@@ -337,10 +337,25 @@ public class CanvasWindow
 			}
 			else
 			{
-				canvas.setLayout(new Layout());
-				layoutChanged();
+				// It can't be undone, so make sure
+				openTitleList(Arrays.asList("Reset everything", "Cancel"), -1, answer ->
+				{
+					if (answer == 0)
+					{
+						reset();
+					}
+				});
 			}
 		});
+	}
+
+	/** Puts the parts, their sizes, the text size and the window's place back to how they were at first. */
+	private void reset()
+	{
+		edit(false);
+		canvas.setLayout(new Layout());
+		layoutChanged();
+		window.reset();
 	}
 
 	/** Opens a list under the menu button. */

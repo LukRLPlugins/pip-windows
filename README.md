@@ -6,14 +6,15 @@ like, so you can keep an eye on the game while doing something else.
 Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 
 ## The window
-- Use the menu at the right of the title bar to show or hide each part, edit the layout, change the text size or reset the
-  layout.
+- Use the menu at the right of the title bar to show or hide each part, edit the layout or change the text size.
 - **Resize:** drag any edge or corner of the window. The parts along that edge get the extra room, which shows more, such
   as longer and extra lines of chat. The text stays the same size.
 - **Text size:** pick one from the menu to make everything bigger or smaller.
 - **Edit:** pick it from the menu, then drag parts to move them, or drag their edges and corners to change their shape.
   They line up with each other and never overlap.
   Click "Done" when you're finished.
+- **Reset to default:** puts the parts, their sizes, the text size and the window's position back to how they started. It
+  asks first. Characters with their own layout keep theirs, and your settings in RuneLite don't change.
 - Drag anywhere else to move the whole window.
 - The position, size and layout are remembered for each character.
 - It can stay up all the time, or appear only while RuneLite isn't the focused window.
@@ -56,6 +57,7 @@ The window is display-only: it never sends input to the game or changes which wi
 ## Planned
 - **More skills** for skill watch.
 - **Game view:** the live game, or just part of it.
+- **Saved layouts:** keep several arrangements and switch between them.
 
 See [docs/plan.md](docs/plan.md) for details.
 

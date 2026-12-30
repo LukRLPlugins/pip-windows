@@ -50,3 +50,4 @@ and an optional flashing border around the monitor edge.
 - [x] v1 Hub submission. Merged 2026-12-29
 - [x] Resizing by the edges, Edit mode and the Group tab. Confirmed in-game 2026-12-29
 - [ ] Game view (v1.1), with a frame-rate limit
+- [ ] Saved layouts to switch between. An idea for later, not started

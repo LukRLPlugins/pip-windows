@@ -31,6 +31,9 @@ import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import org.junit.Assume;
@@ -38,6 +41,31 @@ import org.junit.Test;
 
 public class PipWindowTest
 {
+	@Test
+	public void resetGoesBackToTheDefaultPlaceAndSize() throws Exception
+	{
+		Assume.assumeFalse(GraphicsEnvironment.isHeadless());
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JPanel content = new JPanel();
+			Dimension size = new Dimension(160, 80);
+			List<Object> saved = new ArrayList<>();
+			PipWindow window = new PipWindow(content, size, null, 1, (p, s) -> saved.addAll(Arrays.asList(p, s)));
+			try
+			{
+				Rectangle atFirst = SwingUtilities.getWindowAncestor(content).getBounds();
+				window.restore(new Point(50, 60), 2);
+				window.reset();
+				assertEquals(atFirst, SwingUtilities.getWindowAncestor(content).getBounds());
+				assertEquals(Arrays.asList(atFirst.getLocation(), 1.0), saved);
+			}
+			finally
+			{
+				window.dispose();
+			}
+		});
+	}
+
 	@Test
 	public void restoreMovesAndResizesForTheNextCharacter() throws Exception
 	{
