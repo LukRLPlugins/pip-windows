@@ -62,7 +62,8 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.Text;
 
 /**
- * Draws the latest chat messages from the game's list of them. Use on the client thread only.
+ * Draws the latest chat messages from the game's list of them. Use on the client thread only,
+ * except where noted.
  */
 @Singleton
 class ChatCapture
@@ -107,10 +108,30 @@ class ChatCapture
 		return messages.isEmpty() ? -1 : messages.get(0).getId();
 	}
 
+	/** Whether the game's chatbox has its solid light background. */
+	boolean isOpaque()
+	{
+		return !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
+	}
+
+	/** Whether the player is a group ironman. */
+	boolean isInGroup()
+	{
+		// 4 to 6 are the kinds of group ironman
+		int ironman = client.getVarbitValue(VarbitID.IRONMAN);
+		return ironman >= 4 && ironman <= 6;
+	}
+
 	/** Draws as many of the latest messages as fit. */
 	BufferedImage draw(ChatTab tab, Dimension size)
 	{
-		boolean opaque = !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
+		return withBackground(drawText(tab, size), isOpaque());
+	}
+
+	/** Like {@link #draw}, but see-through apart from the messages. */
+	BufferedImage drawText(ChatTab tab, Dimension size)
+	{
+		boolean opaque = isOpaque();
 		Font font = FontManager.getRunescapeFont();
 		int rows = (size.height - PADDING * 2) / LINE_HEIGHT;
 		BufferedImage image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_ARGB);
@@ -127,7 +148,6 @@ class ChatCapture
 				}
 				lines.addAll(0, ChatText.wrap(format(message, opaque), metrics, size.width - PADDING * 2));
 			}
-			paintBackground(g, image, opaque);
 			paint(g, lines.subList(Math.max(0, lines.size() - rows), lines.size()), font, size.height, !opaque);
 			return image;
 		}
@@ -298,6 +318,23 @@ class ChatCapture
 			}
 		}
 		return image;
+	}
+
+	/** Puts the chatbox's background behind drawn messages. Safe on any thread. */
+	BufferedImage withBackground(BufferedImage messages, boolean opaque)
+	{
+		BufferedImage image = new BufferedImage(messages.getWidth(), messages.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		try
+		{
+			paintBackground(g, image, opaque);
+			g.drawImage(messages, 0, 0, null);
+			return image;
+		}
+		finally
+		{
+			g.dispose();
+		}
 	}
 
 	private void paintBackground(Graphics2D g, BufferedImage image, boolean opaque)

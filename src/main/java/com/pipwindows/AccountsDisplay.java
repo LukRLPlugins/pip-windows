@@ -26,21 +26,28 @@
 package com.pipwindows;
 
 import com.google.gson.Gson;
+import com.pipwindows.chat.ChatDisplay;
+import com.pipwindows.chat.ChatLender;
 import com.pipwindows.inventory.OtherInventories;
 import com.pipwindows.link.AccountLink;
 import com.pipwindows.link.AccountSnapshot;
+import com.pipwindows.link.ChatPicture;
+import com.pipwindows.link.ChatRequest;
 import com.pipwindows.link.Items;
 import com.pipwindows.link.SharedWindow;
 import com.pipwindows.link.SkillStatus;
 import com.pipwindows.skill.OtherSkills;
 import com.pipwindows.skill.SkillDisplay;
 import com.pipwindows.window.CanvasWindow;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.TreeMap;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
@@ -57,6 +64,7 @@ import net.runelite.client.ui.ClientUI;
  * Shows the accounts in other clients, or sends this one's to the client that shows them. Does nothing unless the user
  * turned it on.
  */
+@Slf4j
 @Singleton
 public class AccountsDisplay
 {
@@ -97,6 +105,12 @@ public class AccountsDisplay
 	@Inject
 	private OtherSkills otherSkills;
 
+	@Inject
+	private ChatDisplay chatDisplay;
+
+	@Inject
+	private ChatLender chatLender;
+
 	private AccountLink.Secret secret;
 	/** Changed on the Swing thread only. */
 	private volatile AccountLink link;
@@ -119,6 +133,21 @@ public class AccountsDisplay
 				if (link != null)
 				{
 					link.watch(account, skill);
+				}
+			});
+			chatDisplay.setOnAsk((account, request) ->
+			{
+				if (link != null)
+				{
+					link.askForChat(account, request);
+				}
+			});
+			chatLender.setOnDrawn(chat ->
+			{
+				AccountLink to = link;
+				if (to != null)
+				{
+					to.publishChat(chat);
 				}
 			});
 			applyConfig();
@@ -242,6 +271,7 @@ public class AccountsDisplay
 		{
 			link.stop();
 			link = null;
+			chatLender.lend(ChatRequest.NONE);
 			show(new AccountLink.State(true, new ArrayList<>()));
 			window.setCombined(false, shared -> { });
 		}
@@ -296,6 +326,26 @@ public class AccountsDisplay
 		public void onWatch(String skill)
 		{
 			run(() -> skillDisplay.choose(skill));
+		}
+
+		@Override
+		public void onChatAsked(ChatRequest request)
+		{
+			run(() -> chatLender.lend(request));
+		}
+
+		@Override
+		public void onChat(String account, ChatPicture chat)
+		{
+			try
+			{
+				BufferedImage messages = chat.image();
+				run(() -> chatDisplay.show(account, chat, messages));
+			}
+			catch (IOException e)
+			{
+				log.debug("Couldn't read the other client's chat", e);
+			}
 		}
 	}
 }

@@ -25,11 +25,14 @@
  */
 package com.pipwindows.link;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.google.gson.Gson;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -37,6 +40,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
@@ -54,6 +58,8 @@ public class AccountLinkTest
 		private volatile int timesShown;
 		private volatile SharedWindow window;
 		private volatile String watching;
+		private volatile ChatRequest asked = ChatRequest.NONE;
+		private volatile String chat = "";
 
 		private Peer(String name, int port, String key)
 		{
@@ -80,6 +86,18 @@ public class AccountLinkTest
 				public void onWatch(String skill)
 				{
 					watching = skill;
+				}
+
+				@Override
+				public void onChatAsked(ChatRequest request)
+				{
+					asked = request;
+				}
+
+				@Override
+				public void onChat(String account, ChatPicture picture)
+				{
+					chat = account + " " + picture.getTab();
 				}
 			});
 			link.publish(account(name, 995));
@@ -243,8 +261,8 @@ public class AccountLinkTest
 	@Test
 	public void theArrangementReachesEveryoneAndSurvives() throws InterruptedException
 	{
-		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25);
-		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25);
+		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null);
+		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B");
 		Peer first = open("A", "key");
 		await("first shows", () -> first.state.isShowing());
 		first.link.publishWindow(arranged);
@@ -271,6 +289,106 @@ public class AccountLinkTest
 		first.link.watch("C", "FISHING");
 		await("asked", () -> "FISHING".equals(third.watching));
 		assertEquals(null, second.watching);
+	}
+
+	private static ChatPicture chat(String tab)
+	{
+		return ChatPicture.of(new BufferedImage(300, 104, BufferedImage.TYPE_INT_ARGB), tab, true, false, false);
+	}
+
+	@Test
+	public void onlyThePickedAccountSendsItsChat() throws InterruptedException
+	{
+		ChatRequest request = new ChatRequest(300, 104, null);
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		// Asked for before it's there
+		first.link.askForChat("B", request);
+		Peer second = open("B", "key");
+		Peer third = open("C", "key");
+		await("asked on joining", () -> request.equals(second.asked));
+		await("others arrive", () -> "B,C".equals(first.others()));
+		assertEquals(ChatRequest.NONE, third.asked);
+		third.link.publishChat(() -> chat("ALL"));
+		second.link.publishChat(() -> chat("CLAN"));
+		await("arrives", () -> "B CLAN".equals(first.chat));
+
+		first.link.askForChat("C", request);
+		await("the other is asked", () -> request.equals(third.asked));
+		await("the first is told to stop", () -> second.asked.isNone());
+		third.link.publishChat(() -> chat("GAME"));
+		await("the other arrives", () -> "C GAME".equals(first.chat));
+
+		first.link.askForChat("C", ChatRequest.NONE);
+		await("told to stop when hidden", () -> third.asked.isNone());
+	}
+
+	@Test
+	public void chatStopsWhenTheWindowsClientCloses() throws InterruptedException
+	{
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B", "key");
+		first.link.askForChat("B", new ChatRequest(300, 104, "CLAN"));
+		await("asked", () -> "CLAN".equals(second.asked.getTab()));
+		first.link.stop();
+		await("stops", () -> second.asked.isNone());
+	}
+
+	@Test
+	public void chatOfTheLargestSizeArrives() throws InterruptedException
+	{
+		BufferedImage busy = new BufferedImage(1000, 700, BufferedImage.TYPE_INT_ARGB);
+		Random random = new Random(1);
+		for (int i = 0; i < 100_000; i++)
+		{
+			busy.setRGB(random.nextInt(1000), random.nextInt(700), 0xFF00FF00);
+		}
+		Peer first = open("A", "key");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B", "key");
+		first.link.askForChat("B", new ChatRequest(1000, 700, null));
+		await("asked", () -> !second.asked.isNone());
+		second.link.publishChat(() -> ChatPicture.of(busy, "ALL", true, false, false));
+		await("arrives", () -> "B ALL".equals(first.chat));
+		assertEquals("still connected", "B", first.others());
+	}
+
+	@Test
+	public void picturesComeOutAsTheyWentIn() throws IOException
+	{
+		BufferedImage image = new BufferedImage(3, 2, BufferedImage.TYPE_INT_ARGB);
+		image.setRGB(2, 1, 0xFF123456);
+		image.setRGB(0, 1, 0x80FFFFFF);
+		BufferedImage read = ChatPicture.of(image, "ALL", true, false, false).image();
+		assertArrayEquals(image.getRGB(0, 0, 3, 2, null, 0, 3), read.getRGB(0, 0, 3, 2, null, 0, 3));
+	}
+
+	private static void assertUnreadable(ChatPicture picture)
+	{
+		try
+		{
+			picture.image();
+		}
+		catch (IOException e)
+		{
+			return;
+		}
+		fail("Read a picture that doesn't fill its size");
+	}
+
+	@Test
+	public void refusesPicturesThatAreNotWhatTheySay()
+	{
+		String pixels = chat("ALL").getPixels();
+		assertTrue(chat("ALL").isValid());
+		assertFalse(new ChatPicture(100_000, 100_000, pixels, "ALL", true, false, false).isValid());
+		assertFalse(new ChatPicture(300, 104, null, "ALL", true, false, false).isValid());
+		assertUnreadable(new ChatPicture(300, 105, pixels, "ALL", true, false, false));
+		assertUnreadable(new ChatPicture(300, 104, "?", "ALL", true, false, false));
+		assertFalse(new ChatRequest(-1, 104, null).isValid());
+		assertFalse(new ChatRequest(300, 5000, null).isValid());
+		assertFalse(new SharedWindow("", null, null, 1, "A;B").isValid());
 	}
 
 	@Test

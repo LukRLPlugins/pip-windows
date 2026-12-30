@@ -26,6 +26,8 @@
 package com.pipwindows.chat;
 
 import com.pipwindows.PipWindowsConfig;
+import com.pipwindows.link.ChatPicture;
+import com.pipwindows.link.ChatRequest;
 import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
 import com.pipwindows.window.Part;
@@ -33,6 +35,7 @@ import com.pipwindows.window.ShowWhen;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.image.BufferedImage;
+import java.util.function.BiConsumer;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
@@ -40,14 +43,16 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.ui.ClientUI;
 
-/** Draws the chat on the client thread and shows it on the Swing thread. */
+/**
+ * Draws the chat on the client thread and shows it on the Swing thread. In a shared window the user can pick another
+ * account's chat, which that account's client draws instead.
+ */
 @Singleton
 public class ChatDisplay
 {
@@ -91,8 +96,20 @@ public class ChatDisplay
 	private final NewMessages newMessages = new NewMessages();
 	private long lastDrawn;
 
+	/** The account in another client whose chat is shown, or empty for this client's own. Changed on the Swing thread. */
+	private volatile String from = "";
+
 	// Swing thread only
 	private ChatPanel panel;
+	/** The tab the user picked for the other account since choosing it, or null. */
+	private ChatTab pickedFrom;
+	private BiConsumer<String, ChatRequest> onAsk = (account, request) -> { };
+
+	/** @param onAsk called with the other account whose chat to ask for, and what's needed, which may be none */
+	public void setOnAsk(BiConsumer<String, ChatRequest> onAsk)
+	{
+		this.onAsk = onAsk;
+	}
 
 	public void startUp()
 	{
@@ -102,6 +119,8 @@ public class ChatDisplay
 			Integer lines = configManager.getConfiguration(PipWindowsConfig.GROUP, OLD_LINES_KEY, Integer.class);
 			window.add(Part.CHAT, panel, ChatPanel.baseSize(lines == null ? USUAL_LINES : lines), ChatPanel.minSize(),
 				highlighted -> { }, this::clicked);
+			window.setOnChatChanged(this::refreshSource);
+			refreshSource();
 		});
 		clientThread.invokeLater(this::restart);
 	}
@@ -115,7 +134,7 @@ public class ChatDisplay
 	public void onClientTick(ClientTick event)
 	{
 		long now = System.nanoTime();
-		if (now - lastDrawn < DRAW_INTERVAL_NANOS || !window.isShown(Part.CHAT)
+		if (now - lastDrawn < DRAW_INTERVAL_NANOS || !from.isEmpty() || !window.isShown(Part.CHAT)
 			|| client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -162,7 +181,7 @@ public class ChatDisplay
 		boolean available = hasNew || !config.chatOnlyWhenNew();
 		SwingUtilities.invokeLater(() ->
 		{
-			if (panel != null)
+			if (panel != null && from.isEmpty())
 			{
 				window.setAvailable(Part.CHAT, available);
 			}
@@ -171,13 +190,11 @@ public class ChatDisplay
 
 	private void show(BufferedImage chat, ChatTab shown)
 	{
-		// 4 to 6 are the kinds of group ironman
-		int ironman = client.getVarbitValue(VarbitID.IRONMAN);
-		boolean inGroup = ironman >= 4 && ironman <= 6;
+		boolean inGroup = capture.isInGroup();
 		SwingUtilities.invokeLater(() ->
 		{
 			// Skip messages drawn just before the user picked another tab
-			if (panel != null && shown == tab)
+			if (panel != null && from.isEmpty() && shown == tab)
 			{
 				panel.show(chat, shown, inGroup);
 			}
@@ -186,8 +203,38 @@ public class ChatDisplay
 
 	private void clicked(Point at)
 	{
+		if (at.y < 0)
+		{
+			// On the name above it
+			window.openChatList(false);
+			return;
+		}
 		ChatTab picked = panel.tabAt(at);
-		if (picked == null || picked == tab)
+		if (picked == null)
+		{
+			return;
+		}
+		if (from.isEmpty())
+		{
+			pick(picked);
+		}
+		else
+		{
+			pickedFrom = picked;
+			panel.select(picked);
+			refreshSource();
+		}
+	}
+
+	ChatTab tab()
+	{
+		return tab;
+	}
+
+	/** Changes this account's tab, and remembers it. Use on the Swing thread only. */
+	void pick(ChatTab picked)
+	{
+		if (picked == tab)
 		{
 			return;
 		}
@@ -204,10 +251,61 @@ public class ChatDisplay
 	{
 		this.room = room;
 		clientThread.invoke(this::drawSoon);
+		refreshSource();
+	}
+
+	/** Checks whose chat to show, and asks for it if it's another account's. */
+	private void refreshSource()
+	{
+		if (panel == null)
+		{
+			return;
+		}
+		String now = window.chatFrom();
+		if (!now.equals(from))
+		{
+			from = now;
+			pickedFrom = null;
+			// Don't leave one account's messages under another's name
+			panel.show(null, tab, false);
+			if (now.isEmpty())
+			{
+				clientThread.invoke(() ->
+				{
+					restart();
+					drawSoon();
+				});
+			}
+			else
+			{
+				window.setAvailable(Part.CHAT, !config.chatOnlyWhenNew());
+			}
+		}
+		Dimension size = room;
+		onAsk.accept(from, from.isEmpty() || size == null || !window.isShown(Part.CHAT) ? ChatRequest.NONE
+			: new ChatRequest(Math.min(size.width, ChatRequest.MAX_SIZE), Math.min(size.height, ChatRequest.MAX_SIZE),
+				pickedFrom == null ? null : pickedFrom.name()));
+	}
+
+	/**
+	 * Shows another account's chat. Use on the Swing thread only.
+	 *
+	 * @param messages the picture's image
+	 */
+	public void show(String account, ChatPicture chat, BufferedImage messages)
+	{
+		ChatTab shown = ChatTab.named(chat.getTab());
+		// Skip what was sent just before the user picked something else
+		if (panel != null && account.equals(from) && shown != null && (pickedFrom == null || shown == pickedFrom))
+		{
+			panel.show(capture.withBackground(messages, chat.isOpaque()), shown, chat.isInGroup());
+			window.setAvailable(Part.CHAT, chat.isHasNew() || !config.chatOnlyWhenNew());
+		}
 	}
 
 	/** Draws on the next tick rather than waiting. */
 	private void drawSoon()
 	{
 		lastDrawn = System.nanoTime() - DRAW_INTERVAL_NANOS;
-	}}
+	}
+}

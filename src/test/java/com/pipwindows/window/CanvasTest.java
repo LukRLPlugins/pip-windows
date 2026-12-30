@@ -301,6 +301,39 @@ public class CanvasTest
 	}
 
 	@Test
+	public void theChatKeepsItsPlaceWhicheverClientHasTheWindow()
+	{
+		combine(null, "Luk");
+		addAccount("Bob");
+		canvas.setShown(Part.CHAT, true);
+		canvas.currentLayout().moveTo(Part.CHAT, new Point(400, 50));
+		Rectangle place = canvas.currentLayout().bounds(Part.CHAT);
+		String saved = canvas.currentLayout().save("Luk");
+		for (String name : new String[]{"Luk", "Bob", ""})
+		{
+			Layout loaded = Layout.load(saved, name);
+			assertEquals(place, loaded.bounds(Part.CHAT));
+			assertTrue(loaded.isShown(Part.CHAT));
+			assertTrue(loaded.save(name).contains("CHAT@*,400,50,"));
+		}
+	}
+
+	@Test
+	public void anotherAccountsChatShowsWhileThisOneIsLoggedOut()
+	{
+		combine(null, "");
+		addAccount("Bob");
+		canvas.setShown(Part.CHAT, true);
+		assertEquals(new Dimension(168, 372), canvas.baseSize());
+		canvas.setChatFrom("Bob");
+		assertTrue(chat.isVisible());
+		fit(1);
+		assertEquals("below the name", 16, chat.getY() - canvas.currentLayout().bounds(Part.CHAT).y);
+		canvas.setChatFrom("");
+		assertFalse(chat.isVisible());
+	}
+
+	@Test
 	public void addingPartsKeepsASavedLayout()
 	{
 		Canvas later = new Canvas(new GameSkin(), () -> { }, () -> { });

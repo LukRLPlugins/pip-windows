@@ -110,6 +110,13 @@ class ChatPanel extends PartPanel
 		repaint();
 	}
 
+	/** Shows a tab as picked while its messages are on their way. */
+	void select(ChatTab tab)
+	{
+		selected = tab;
+		repaint();
+	}
+
 	/** The tab at a point, or null if the point is on the messages. */
 	ChatTab tabAt(Point at)
 	{

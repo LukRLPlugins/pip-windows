@@ -31,7 +31,8 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   Never send anything over it that acts on the game.
 - `AccountsDisplay`: runs the link. `OtherInventories` and `OtherSkills` show what arrives. A `Part` is one kind of display for
   one account, and own parts have an empty account name. The shared layout is saved by character name (`combinedParts`), so
-  every client can load it, and only the client with the window changes it.
+  every client can load it, and only the client with the window changes it. Chat is the exception: there's one, saved as
+  `CHAT@*`, and `combinedChat` says whose it shows. `chat/ChatLender` draws it in that account's client, only while asked.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
 - `share/`: saves alerts to a file for other programs when "Share alerts" is on. Write only, never read. Its format is in the

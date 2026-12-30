@@ -63,6 +63,12 @@ enum ChatTab
 		this.types.addAll(Arrays.asList(types));
 	}
 
+	/** The tab with a name from another client, or null if there isn't one. */
+	static ChatTab named(String name)
+	{
+		return Arrays.stream(values()).filter(tab -> tab.name().equals(name)).findFirst().orElse(null);
+	}
+
 	boolean shows(ChatMessageType type)
 	{
 		if (NEVER_SHOWN.contains(type))

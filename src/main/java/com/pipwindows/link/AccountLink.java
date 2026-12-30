@@ -54,6 +54,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import lombok.Value;
@@ -66,7 +67,8 @@ import lombok.extern.slf4j.Slf4j;
  * it their account. When it closes, the others try for the port again. Only this computer can connect, and both sides
  * have to prove they know the key in the plugin's folder before anything is sent.
  * <p>
- * The other way, the client with the window only sends how the window is arranged, and which skill to watch.
+ * The other way, the client with the window only sends how the window is arranged, which skill to watch, and whether to
+ * send the account's chat too.
  * <p>
  * Free of the client so it can be unit tested. Use a new one after stopping.
  */
@@ -82,6 +84,8 @@ public final class AccountLink
 	/** How many times to retry quickly after losing the client that shows the window, before showing this one's. */
 	private static final int QUICK_TRIES = 10;
 	private static final int MAX_LINE = 16_384;
+	/** Chat is sent as a picture. */
+	private static final int MAX_CHAT_LINE = 2_000_000;
 	private static final int MAX_CLIENTS = 20;
 
 	/** Gets the key. May touch the disk. */
@@ -108,14 +112,29 @@ public final class AccountLink
 
 		/** The user picked a skill for this account in the shared window. */
 		void onWatch(String skill);
+
+		/** The client that shows the window wants this account's chat, or has stopped wanting it. */
+		void onChatAsked(ChatRequest request);
+
+		/** Another account's chat has arrived, for the client that shows the window. */
+		void onChat(String account, ChatPicture chat);
 	}
 
-	/** What the client that shows the window sends. Either can be null. */
+	/** What the other clients send: their chat, or if that's null, their account, which is null while logged out. */
+	@Value
+	private static class Report
+	{
+		AccountSnapshot account;
+		ChatPicture chat;
+	}
+
+	/** What the client that shows the window sends. All but one are null. */
 	@Value
 	private static class Message
 	{
 		SharedWindow window;
 		String watch;
+		ChatRequest chat;
 	}
 
 	private final Gson gson;
@@ -134,6 +153,11 @@ public final class AccountLink
 	private Writer upstream;
 	private AccountSnapshot own;
 	private SharedWindow window;
+	private String chatAccount = "";
+	private ChatRequest chatRequest = ChatRequest.NONE;
+	/** The client that was asked for its chat, or null, and what it was asked for. */
+	private Socket asked;
+	private ChatRequest askedFor = ChatRequest.NONE;
 	private int quickTries;
 	private boolean stopped;
 
@@ -191,7 +215,63 @@ public final class AccountLink
 		}
 		window = arranged;
 		List<Writer> writers = new ArrayList<>(clients.values());
-		timer.execute(() -> writers.forEach(writer -> sendOrLeave(writer, gson.toJson(new Message(arranged, null)))));
+		timer.execute(() -> writers.forEach(writer -> sendOrLeave(writer, gson.toJson(new Message(arranged, null, null)))));
+	}
+
+	/** Asks one account's client for its chat, now or when it joins, and any other to stop sending it. */
+	public synchronized void askForChat(String account, ChatRequest request)
+	{
+		chatAccount = account;
+		chatRequest = request;
+		updateChat();
+	}
+
+	private void updateChat()
+	{
+		Socket from = null;
+		for (Map.Entry<Socket, AccountSnapshot> entry : accounts.entrySet())
+		{
+			if (!chatRequest.isNone() && entry.getValue().getName().equals(chatAccount))
+			{
+				from = entry.getKey();
+			}
+		}
+		if (asked != null && asked != from)
+		{
+			ask(asked, ChatRequest.NONE);
+		}
+		if (from != null && (from != asked || !chatRequest.equals(askedFor)))
+		{
+			ask(from, chatRequest);
+		}
+		asked = from;
+		askedFor = chatRequest;
+	}
+
+	private void ask(Socket socket, ChatRequest request)
+	{
+		Writer writer = clients.get(socket);
+		if (writer != null && !stopped)
+		{
+			timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, null, request))));
+		}
+	}
+
+	/** Sends this account's chat to the client that shows the window. The picture is made on another thread. */
+	public synchronized void publishChat(Supplier<ChatPicture> chat)
+	{
+		Writer to = upstream;
+		if (!stopped && to != null)
+		{
+			timer.execute(() ->
+			{
+				String line = gson.toJson(new Report(null, chat.get()));
+				if (line.length() < MAX_CHAT_LINE)
+				{
+					sendOrLeave(to, line);
+				}
+			});
+		}
 	}
 
 	/** Asks another account's client to watch a skill. */
@@ -206,7 +286,7 @@ public final class AccountLink
 			Writer writer = clients.get(socket);
 			if (writer != null && other.getName().equals(account))
 			{
-				timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, skill))));
+				timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, skill, null))));
 			}
 		});
 	}
@@ -297,15 +377,15 @@ public final class AccountLink
 				SharedWindow arranged = window;
 				if (arranged != null)
 				{
-					timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(arranged, null))));
+					timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(arranged, null, null))));
 				}
 			}
 			while (true)
 			{
-				String line = readLine(reader);
+				String line = readLine(reader, MAX_CHAT_LINE);
 				if (!line.isEmpty())
 				{
-					receive(socket, gson.fromJson(line, AccountSnapshot.class));
+					receive(socket, gson.fromJson(line, Report.class));
 				}
 			}
 		}
@@ -321,13 +401,49 @@ public final class AccountLink
 				clients.remove(socket);
 				if (accounts.remove(socket) != null)
 				{
+					updateChat();
 					changed();
 				}
 			}
 		}
 	}
 
-	private synchronized void receive(Socket socket, AccountSnapshot account) throws IOException
+	private void receive(Socket socket, Report report) throws IOException
+	{
+		if (report == null)
+		{
+			throw new IOException("Unexpected message");
+		}
+		if (report.getChat() == null)
+		{
+			receiveAccount(socket, report.getAccount());
+		}
+		else
+		{
+			receiveChat(socket, report.getChat());
+		}
+	}
+
+	private void receiveChat(Socket socket, ChatPicture chat) throws IOException
+	{
+		if (!chat.isValid())
+		{
+			throw new IOException("Unexpected chat");
+		}
+		String account;
+		synchronized (this)
+		{
+			if (stopped || socket != asked)
+			{
+				// Sent just before it was told to stop
+				return;
+			}
+			account = accounts.get(socket).getName();
+		}
+		listener.onChat(account, chat);
+	}
+
+	private synchronized void receiveAccount(Socket socket, AccountSnapshot account) throws IOException
 	{
 		if (account == null)
 		{
@@ -341,6 +457,7 @@ public final class AccountLink
 		{
 			throw new IOException("Unexpected account");
 		}
+		updateChat();
 		changed();
 	}
 
@@ -410,6 +527,10 @@ public final class AccountLink
 		{
 			listener.onWatch(message.getWatch());
 		}
+		if (message.getChat() != null && message.getChat().isValid())
+		{
+			listener.onChatAsked(message.getChat());
+		}
 	}
 
 	private synchronized void retry(Socket socket)
@@ -420,6 +541,7 @@ public final class AccountLink
 		{
 			return;
 		}
+		listener.onChatAsked(ChatRequest.NONE);
 		int delay = RETRY_MS;
 		if (quickTries > 0)
 		{
@@ -445,7 +567,7 @@ public final class AccountLink
 		}
 		if (to != null)
 		{
-			sendOrLeave(to, gson.toJson(account));
+			sendOrLeave(to, gson.toJson(new Report(account, null)));
 		}
 	}
 
@@ -535,13 +657,18 @@ public final class AccountLink
 		writer.flush();
 	}
 
-	/** Like BufferedReader's, but doesn't let the other side fill up the memory, and throws at the end. */
 	private static String readLine(Reader reader) throws IOException
+	{
+		return readLine(reader, MAX_LINE);
+	}
+
+	/** Like BufferedReader's, but doesn't let the other side fill up the memory, and throws at the end. */
+	private static String readLine(Reader reader, int max) throws IOException
 	{
 		StringBuilder line = new StringBuilder();
 		for (int c = reader.read(); c != '\n'; c = reader.read())
 		{
-			if (c < 0 || line.length() >= MAX_LINE)
+			if (c < 0 || line.length() >= max)
 			{
 				throw new IOException(c < 0 ? "Closed" : "Line too long");
 			}

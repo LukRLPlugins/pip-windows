@@ -38,9 +38,12 @@ public class SharedWindow
 	Integer x;
 	Integer y;
 	double scale;
+	/** The character whose chat it shows, or null for whichever client has the window. */
+	String chat;
 
 	boolean isValid()
 	{
-		return layout != null && layout.length() <= MAX_LAYOUT && scale > 0 && (x == null) == (y == null);
+		return layout != null && layout.length() <= MAX_LAYOUT && scale > 0 && (x == null) == (y == null)
+			&& (chat == null || AccountSnapshot.isName(chat));
 	}
 }

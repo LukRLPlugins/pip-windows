@@ -42,7 +42,12 @@ public class AccountSnapshot
 	/** Whether it's safe to show, since it came from outside this client. */
 	boolean isValid()
 	{
-		return name != null && !name.isEmpty() && name.length() <= MAX_NAME && name.matches("[^,;@]*")
-			&& items != null && items.isValid() && skill != null && skill.isValid();
+		return isName(name) && items != null && items.isValid() && skill != null && skill.isValid();
+	}
+
+	/** Whether it can be a character's name, and is safe in a saved layout. */
+	static boolean isName(String name)
+	{
+		return name != null && !name.isEmpty() && name.length() <= MAX_NAME && name.matches("[^,;@*]*");
 	}
 }

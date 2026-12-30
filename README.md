@@ -68,10 +68,13 @@ theirs. If it closes, another takes over with the same layout.
 - Each account has its own inventory and skill watch, with its character's name above. Move, resize and hide them like any
   other part. Accounts that leave come back to the same place.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
-- Chat is only shown for the client that has the window.
+- There's one chat, and you choose whose it shows: click the name above it, or pick "Chat from..." in the menu. The tabs then
+  filter that account's chat. Until you choose, or while that account is logged out, it shows the client that has the window.
+  An account's chat is only sent while you've picked it and the chat is showing.
 
 Your clients only talk to each other, on your own computer. They prove to each other that they can read a key in the plugin's
-folder before sharing anything. The only thing the window sends back is which skill to watch and how the window is arranged.
+folder before sharing anything. The only things the window sends back are which skill to watch, whose chat to
+show and how the window is arranged.
 Nothing you do in it reaches the game.
 
 ## Sharing alerts with other programs

@@ -72,6 +72,7 @@ public class CanvasWindow
 	private static final String COMBINED_LOCATION = "combinedLocation";
 	private static final String COMBINED_SCALE = "combinedScale";
 	private static final String COMBINED_LAYOUT = "combinedParts";
+	private static final String COMBINED_CHAT = "combinedChat";
 	private static final int VISIBILITY_CHECK_MS = 200;
 	private static final List<String> TEXT_SIZES = Arrays.asList("Small", "Normal", "Large", "Larger", "Huge");
 	private static final List<Double> TEXT_SCALES = Arrays.asList(0.75, 1.0, 1.25, 1.5, 2.0);
@@ -105,6 +106,9 @@ public class CanvasWindow
 	/** The name that this client's own parts have in the shared layout. */
 	private String ownName = "";
 	private Consumer<SharedWindow> onSharedChanged = shared -> { };
+	/** The character whose chat the user picked for the shared window, or null for this client's own. */
+	private String chatAccount;
+	private Runnable onChatChanged = () -> { };
 	/** A copy of which parts the layout shows, for other threads. Never changed in place. */
 	private volatile Set<Part> shownParts = Collections.emptySet();
 
@@ -248,6 +252,71 @@ public class CanvasWindow
 		}
 	}
 
+	/** Sets what to call when the chat is shown, hidden or comes from another account. It may be called for less. */
+	public void setOnChatChanged(Runnable onChatChanged)
+	{
+		this.onChatChanged = onChatChanged;
+	}
+
+	/** The account in another client whose chat should be shown, or empty for this client's own. */
+	public String chatFrom()
+	{
+		// While the one that was picked is away, this client's own is better than nothing
+		return combined && chatAccount != null && canvas.otherAccounts().contains(chatAccount) ? chatAccount : "";
+	}
+
+	/**
+	 * Lets the user pick whose chat to show, if there's a choice.
+	 *
+	 * @param underMenu whether to open the list under the menu button, rather than under the chat's name
+	 */
+	public void openChatList(boolean underMenu)
+	{
+		List<String> accounts = new ArrayList<>(canvas.otherAccounts());
+		if (accounts.isEmpty())
+		{
+			return;
+		}
+		if (!characterName.get().isEmpty())
+		{
+			accounts.add(0, characterName.get());
+		}
+		String from = chatFrom();
+		int selected = accounts.indexOf(from.isEmpty() ? characterName.get() : from);
+		IntConsumer onPicked = picked -> pickChat(accounts.get(picked));
+		if (underMenu)
+		{
+			openTitleList(accounts, canvas.currentLayout().isShown(Part.CHAT) ? selected : -1, onPicked);
+		}
+		else
+		{
+			openList(Part.CHAT, 0, accounts, selected, onPicked);
+		}
+	}
+
+	private void pickChat(String account)
+	{
+		saveChatAccount(account);
+		if (!canvas.currentLayout().isShown(Part.CHAT))
+		{
+			canvas.setShown(Part.CHAT, true);
+		}
+		layoutChanged();
+	}
+
+	private void saveChatAccount(String account)
+	{
+		chatAccount = account;
+		if (account == null)
+		{
+			configManager.unsetConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT);
+		}
+		else
+		{
+			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT, account);
+		}
+	}
+
 	/** Arranges the window like the client that's showing it, to be ready to take over. */
 	public void follow(SharedWindow shared)
 	{
@@ -257,6 +326,7 @@ public class CanvasWindow
 		{
 			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, new Point(shared.getX(), shared.getY()));
 		}
+		saveChatAccount(shared.getChat());
 		if (combined)
 		{
 			restore();
@@ -268,7 +338,7 @@ public class CanvasWindow
 	{
 		Point location = savedLocation();
 		return new SharedWindow(canvas.currentLayout().save(ownName), location == null ? null : location.x,
-			location == null ? null : location.y, window.scale());
+			location == null ? null : location.y, window.scale(), chatAccount);
 	}
 
 	private void restore()
@@ -441,6 +511,11 @@ public class CanvasWindow
 		parts.forEach(part -> rows.add(showOrHide(part)));
 		List<String> others = new ArrayList<>(canvas.otherAccounts());
 		others.forEach(account -> rows.add(account + "..."));
+		int chatRow = others.isEmpty() ? -1 : rows.size();
+		if (chatRow >= 0)
+		{
+			rows.add("Chat from...");
+		}
 		rows.add("Reset to default");
 
 		openTitleList(rows, -1, picked ->
@@ -463,6 +538,10 @@ public class CanvasWindow
 			else if (other < others.size())
 			{
 				openAccountMenu(others.get(other));
+			}
+			else if (picked == chatRow)
+			{
+				openChatList(true);
 			}
 			else
 			{
@@ -516,6 +595,10 @@ public class CanvasWindow
 	private void reset()
 	{
 		edit(false);
+		if (combined)
+		{
+			saveChatAccount(null);
+		}
 		// In a shared window, the accounts are placed beside each other again
 		canvas.setLayout(combined ? Layout.load(null, ownName) : new Layout());
 		layoutChanged();
@@ -591,6 +674,7 @@ public class CanvasWindow
 	private void restoreLayout()
 	{
 		String shared = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT) : null;
+		chatAccount = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT) : null;
 		canvas.setOwnName(combined ? ownName : null);
 		canvas.setLayout(shared != null ? Layout.load(shared, ownName) : characterLayout());
 		publishShownParts();
@@ -615,6 +699,8 @@ public class CanvasWindow
 		shown.addAll(Part.OWN);
 		shown.removeIf(part -> !canvas.currentLayout().isShown(part));
 		shownParts = shown;
+		canvas.setChatFrom(chatFrom());
+		onChatChanged.run();
 	}
 
 	private void saveBounds(Point location, double scale)

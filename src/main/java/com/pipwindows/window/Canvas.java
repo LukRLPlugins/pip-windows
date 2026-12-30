@@ -91,6 +91,10 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	private boolean editing;
 	/** Whether to leave out this client's own account, because it's logged out while others are shown. */
 	private boolean ownAway;
+	/** The name for this client's own parts, or null for none. */
+	private String ownName;
+	/** The account in another client whose chat is shown, or empty for this client's own. */
+	private String chatFrom = "";
 	private Dimension baseSize = new Dimension(MIN_WIDTH, HINT_HEIGHT);
 	/** The top left of what's visible, which isn't 0, 0 while a part there is waiting to appear. */
 	private Point origin = new Point();
@@ -148,14 +152,37 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	 */
 	void setOwnName(String name)
 	{
+		ownName = name;
 		ownAway = name != null && name.isEmpty();
+		nameOwnParts();
+	}
+
+	/** Sets which other account's chat is shown, to write above it. Empty for this client's own. */
+	void setChatFrom(String account)
+	{
+		if (!chatFrom.equals(account))
+		{
+			chatFrom = account;
+			nameOwnParts();
+			arrange(null);
+		}
+	}
+
+	private void nameOwnParts()
+	{
 		items.forEach((part, item) ->
 		{
 			if (part.isOwn())
 			{
-				item.name = name == null ? "" : name;
+				item.name = isFromOther(part) ? chatFrom : ownName == null ? "" : ownName;
 			}
 		});
+	}
+
+	/** Whether this client's own part is showing another account. */
+	private boolean isFromOther(Part part)
+	{
+		return part.equals(Part.CHAT) && !chatFrom.isEmpty();
 	}
 
 	/** The accounts from other clients that have parts here. */
@@ -295,7 +322,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			items.forEach((part, item) ->
 			{
 				layout.place(part, item.withName(item.usual));
-				layout.setAway(part, part.isOwn() && ownAway);
+				layout.setAway(part, part.isOwn() && ownAway && !isFromOther(part));
 				layout.fill(part, item.withName(item.usual), item.withName(item.min));
 			});
 			layout.settle(fixed);

@@ -55,6 +55,8 @@ public final class Part implements Comparable<Part>
 	}
 
 	private static final String SEPARATOR = "@";
+	/** Stands for the account in shared layouts, since there's one chat and the user picks whose it shows. */
+	private static final String ANY_ACCOUNT = "*";
 	private static final Comparator<Part> ORDER = Comparator.comparing(Part::getAccount).thenComparing(Part::getKind);
 
 	public static final Part INVENTORY = new Part("", Kind.INVENTORY);
@@ -100,7 +102,16 @@ public final class Part implements Comparable<Part>
 		{
 			throw new IllegalArgumentException(text);
 		}
-		return new Part(account.equals(ownName) ? "" : account, Kind.valueOf(text.substring(0, split)));
+		Kind kind = Kind.valueOf(text.substring(0, split));
+		if (kind == Kind.CHAT)
+		{
+			if (!account.equals(ANY_ACCOUNT))
+			{
+				throw new IllegalArgumentException(text);
+			}
+			return CHAT;
+		}
+		return new Part(account.equals(ownName) ? "" : account, kind);
 	}
 
 	/** The opposite of {@link #parse}, or null if the part doesn't belong in that layout. */
@@ -109,6 +120,10 @@ public final class Part implements Comparable<Part>
 		if (ownName == null)
 		{
 			return isOwn() ? kind.name() : null;
+		}
+		if (kind == Kind.CHAT)
+		{
+			return kind.name() + SEPARATOR + ANY_ACCOUNT;
 		}
 		String name = isOwn() ? ownName : account;
 		return name.isEmpty() ? null : kind.name() + SEPARATOR + name;
