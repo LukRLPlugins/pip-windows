@@ -37,5 +37,9 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   manipulate RuneLite's core UI.
 - Config group `pipwindows`; keys are prefixed with the display name and permanent once released.
 
+## Releasing
+- Set `version=` in `runelite-plugin.properties` and add the version to `CHANGELOG.md`, then tag that commit `vX.Y.Z`. The
+  Plugin Hub shows `version=` to players, or the commit hash if it's blank.
+
 ## Style
 Tabs, Allman braces, small commits, files staged by path.
