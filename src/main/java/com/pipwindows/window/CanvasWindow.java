@@ -422,7 +422,7 @@ public class CanvasWindow
 		parts.forEach(part -> rows.add(showOrHide(part)));
 		List<String> others = new ArrayList<>(canvas.otherAccounts());
 		others.forEach(account -> rows.add(account + "..."));
-		rows.add("Reset layout");
+		rows.add("Reset to default");
 
 		openTitleList(rows, -1, picked ->
 		{
@@ -447,8 +447,14 @@ public class CanvasWindow
 			}
 			else
 			{
-				canvas.setLayout(new Layout());
-				layoutChanged();
+				// It can't be undone, so make sure
+				openTitleList(Arrays.asList("Reset everything", "Cancel"), -1, answer ->
+				{
+					if (answer == 0)
+					{
+						reset();
+					}
+				});
 			}
 		});
 	}
@@ -485,6 +491,16 @@ public class CanvasWindow
 			canvas.setShown(part, !canvas.currentLayout().isShown(part));
 			layoutChanged();
 		}
+	}
+
+	/** Puts the parts, their sizes, the text size and the window's place back to how they were at first. */
+	private void reset()
+	{
+		edit(false);
+		// In a shared window, the accounts are placed beside each other again
+		canvas.setLayout(combined ? Layout.load(null, ownName) : new Layout());
+		layoutChanged();
+		window.reset();
 	}
 
 	/** Opens a list under the menu button. */

@@ -267,6 +267,30 @@ public class CanvasTest
 	}
 
 	@Test
+	public void resettingPlacesEveryAccountAsAtFirst()
+	{
+		combine(null, "Luk");
+		addAccount("Bob");
+		addAccount("Cat");
+		String atFirst = canvas.currentLayout().save("Luk");
+		canvas.currentLayout().moveTo(Part.of(Part.Kind.INVENTORY, "Bob"), new Point(600, 500));
+		canvas.setShown(Part.of(Part.Kind.SKILL, "Cat"), false);
+		combine(null, "Luk");
+		Layout layout = canvas.currentLayout();
+		assertEquals(new Rectangle(0, 0, 168, 300), layout.bounds(Part.INVENTORY));
+		for (Part one : canvas.parts())
+		{
+			assertEquals(one.getKind() != Part.Kind.CHAT, layout.isShown(one));
+			for (Part two : canvas.parts())
+			{
+				assertTrue(one == two || !layout.isShown(one) || !layout.isShown(two)
+					|| !layout.bounds(one).intersects(layout.bounds(two)));
+			}
+		}
+		assertEquals(atFirst, layout.save("Luk"));
+	}
+
+	@Test
 	public void ownPartsAreLeftOutWhileLoggedOut()
 	{
 		combine(null, "");

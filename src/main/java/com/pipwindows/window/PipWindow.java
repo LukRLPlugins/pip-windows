@@ -120,6 +120,13 @@ public class PipWindow
 		window.validate();
 	}
 
+	/** Goes back to the default place and scale. */
+	void reset()
+	{
+		restore(null, 1);
+		onMoved.accept(placedAt, scale);
+	}
+
 	/** Sets what happens when the user clicks the window without dragging it, given where in the window. */
 	public void setOnClicked(Consumer<Point> onClicked)
 	{
