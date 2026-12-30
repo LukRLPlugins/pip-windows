@@ -296,6 +296,25 @@ public class CanvasWindow
 		}
 	}
 
+	/** Whether a part is flashing, or staying lit, because of an alert that the user hasn't seen yet. */
+	public boolean isAlerting(Part part)
+	{
+		Flasher flasher = flashers.get(part);
+		return flasher != null && flasher.isOn();
+	}
+
+	/** Whether another client is showing this account in its window. */
+	public boolean isShownElsewhere()
+	{
+		return shownElsewhere;
+	}
+
+	/** Whether the window is shared by the accounts in every client. */
+	public boolean isCombined()
+	{
+		return combined;
+	}
+
 	/**
 	 * Opens a list of choices under a part's heading. Clicking the window again closes it.
 	 *

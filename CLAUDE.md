@@ -34,6 +34,8 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   every client can load it, and only the client with the window changes it.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
+- `share/`: saves alerts to a file for other programs when "Share alerts" is on. Write only, never read. Its format is in the
+  README and other programs depend on it, so don't rename fields.
 - `window/DropDown`: a list opened from the window. Swing menus don't work here, since they close on focus loss.
 - `skill/SkillDetector`: picks the skill when set to auto-detect. Animations decide; XP only settles shared animations.
 - `skill/WatchedSkill`: animations per skill, from gameval constants. Never let users enter IDs, and never add Agility.

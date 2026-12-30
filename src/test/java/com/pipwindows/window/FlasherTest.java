@@ -68,11 +68,14 @@ public class FlasherTest
 		{
 			Flasher flasher = new Flasher(seen::add);
 			flasher.start(FlashStyle.OFF);
+			assertEquals(false, flasher.isOn());
 			flasher.stop();
 			assertEquals(Collections.emptyList(), seen);
 			flasher.start(FlashStyle.SOLID);
 			assertEquals(Collections.singletonList(true), seen);
+			assertEquals(true, flasher.isOn());
 			flasher.stop();
+			assertEquals(false, flasher.isOn());
 			assertEquals(Arrays.asList(true, false), seen);
 		});
 	}

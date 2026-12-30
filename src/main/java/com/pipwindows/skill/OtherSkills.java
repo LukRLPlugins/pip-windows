@@ -52,6 +52,7 @@ public class OtherSkills
 		private SkillPanel panel;
 		private State state = State.WAITING;
 		private WatchedSkill choice = WatchedSkill.AUTO;
+		private SkillStatus status;
 	}
 
 	@Inject
@@ -95,6 +96,7 @@ public class OtherSkills
 		Part part = part(account);
 		Shown shown = accounts.computeIfAbsent(account, name -> add(name, part));
 		shown.choice = choice;
+		shown.status = status;
 		shown.panel.setSnapshot(new SkillSnapshot(skill.toString(),
 			skill == WatchedSkill.AUTO ? null : skillIconManager.getSkillImage(skill.skill()), state,
 			status.getTicksSinceActive(), status.getGainedXp(), status.isInventoryFull()));
@@ -107,6 +109,14 @@ public class OtherSkills
 			window.flash(part, config.skillFlash());
 		}
 		shown.state = state;
+	}
+
+	/** How each account's skill is going, by character name. */
+	public Map<String, SkillStatus> getStatuses()
+	{
+		Map<String, SkillStatus> statuses = new HashMap<>();
+		accounts.forEach((name, shown) -> statuses.put(name, shown.status));
+		return statuses;
 	}
 
 	/** Takes out the accounts that aren't in the set. */

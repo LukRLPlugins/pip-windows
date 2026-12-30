@@ -37,6 +37,7 @@ public class Flasher
 	private final Consumer<Boolean> highlight;
 	private final Timer timer = new Timer(TOGGLE_MS, e -> set(!this.lit));
 	private boolean lit;
+	private boolean on;
 
 	/**
 	 * @param highlight called with true to show the highlight and false to hide it
@@ -53,6 +54,7 @@ public class Flasher
 		{
 			return;
 		}
+		on = true;
 		set(true);
 		if (style == FlashStyle.SLOW)
 		{
@@ -63,10 +65,17 @@ public class Flasher
 	public void stop()
 	{
 		timer.stop();
+		on = false;
 		if (lit)
 		{
 			set(false);
 		}
+	}
+
+	/** Whether it's been started, even while a slow flash is between highlights. */
+	boolean isOn()
+	{
+		return on;
 	}
 
 	private void set(boolean lit)

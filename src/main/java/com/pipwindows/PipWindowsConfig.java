@@ -88,10 +88,22 @@ public interface PipWindowsConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(
+		keyName = "shareAlerts",
+		name = "Share alerts",
+		description = "Save which characters are waiting for you to a file in the plugin's folder on this computer, so that other"
+			+ " programs can show it, such as a Stream Deck key",
+		position = 4
+	)
+	default boolean shareAlerts()
+	{
+		return false;
+	}
+
 	@ConfigSection(
 		name = "Inventory",
 		description = "Show or hide it from the menu in the window's title bar",
-		position = 3
+		position = 4
 	)
 	String INVENTORY = "inventory";
 
@@ -99,7 +111,7 @@ public interface PipWindowsConfig extends Config
 		name = "Skill watch",
 		description = "Tells you when you stop training. Click the skill's name to pick a skill or auto-detect it."
 			+ "<br>Show or hide it from the menu in the window's title bar",
-		position = 4
+		position = 5
 	)
 	String SKILL = "skill";
 
@@ -107,7 +119,7 @@ public interface PipWindowsConfig extends Config
 		name = "Chat",
 		description = "Show or hide it from the menu in the window's title bar. Click a tab to filter it."
 			+ "<br>The window stays on top of other programs, so take care with private messages when sharing your screen",
-		position = 5
+		position = 6
 	)
 	String CHAT = "chat";
 

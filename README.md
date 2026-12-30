@@ -74,6 +74,19 @@ Your clients only talk to each other, on your own computer. They prove to each o
 folder before sharing anything. The only thing the window sends back is which skill to watch and how the window is arranged.
 Nothing you do in it reaches the game.
 
+## Sharing alerts with other programs
+Turn on "Share alerts" to save which characters are waiting for you to a file, so that something like a Stream Deck key can
+show it. It's off until you turn it on, the file stays on your computer, and the plugin never reads it back.
+
+It's `alerts.json` in `.runelite/plugin-data/pip-windows`, or `alerts-<character>.json` when accounts aren't combined. It's
+saved whenever an alert starts or stops, and every 5 seconds, so an older `updated` time means the client has closed:
+
+```json
+{"version":1,"updated":1767052800000,"accounts":[{"name":"Luk","skill":"FISHING","alert":"IDLE","since":1767052758000}]}
+```
+
+`alert` is `IDLE`, `FULL` or left out, and lasts as long as the window flashes. Times are in milliseconds since 1970.
+
 ## Development
 Needs Java 11. `./gradlew build` builds and tests; `./gradlew run` starts a development client with the plugin loaded.
 
