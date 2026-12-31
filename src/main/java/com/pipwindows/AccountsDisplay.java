@@ -56,6 +56,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ClientUI;
@@ -68,8 +69,6 @@ import net.runelite.client.ui.ClientUI;
 @Singleton
 public class AccountsDisplay
 {
-	/** Any free port would do, as long as it's the same in every client. */
-	private static final int PORT = 47391;
 	private static final int INVENTORY_SLOTS = 28;
 
 	@Inject
@@ -111,7 +110,7 @@ public class AccountsDisplay
 	@Inject
 	private ChatLender chatLender;
 
-	private AccountLink.Secret secret;
+	private AccountLink.Folder folder;
 	/** Changed on the Swing thread only. */
 	private volatile AccountLink link;
 
@@ -121,10 +120,14 @@ public class AccountsDisplay
 	// Swing thread only
 	private boolean open;
 
-	/** Call after the window's own parts are added. */
-	public void startUp(AccountLink.Secret secret)
+	/**
+	 * Call after the window's own parts are added.
+	 *
+	 * @param folder where the clients share their accounts
+	 */
+	public void startUp(AccountLink.Folder folder)
 	{
-		this.secret = secret;
+		this.folder = folder;
 		SwingUtilities.invokeLater(() ->
 		{
 			open = true;
@@ -191,6 +194,17 @@ public class AccountsDisplay
 		}
 	}
 
+	/** The plugin isn't shut down when the client closes, and the shared files shouldn't be left behind. */
+	@Subscribe
+	public void onClientShutdown(ClientShutdown event)
+	{
+		AccountLink closing = link;
+		if (closing != null)
+		{
+			event.waitFor(closing.stop());
+		}
+	}
+
 	/** @return null until the game has sent the character's name */
 	private AccountSnapshot read()
 	{
@@ -252,7 +266,7 @@ public class AccountsDisplay
 	private void start()
 	{
 		LinkListener listener = new LinkListener();
-		AccountLink started = new AccountLink(gson, PORT, secret, listener);
+		AccountLink started = new AccountLink(gson, folder, listener);
 		listener.link = started;
 		link = started;
 		window.setCombined(true, started::publishWindow);

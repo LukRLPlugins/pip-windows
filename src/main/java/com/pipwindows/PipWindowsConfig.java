@@ -80,7 +80,7 @@ public interface PipWindowsConfig extends Config
 		keyName = "combineAccounts",
 		name = "Combine accounts",
 		description = "Show the inventory and skilling of the accounts in all your clients in one window. Turn it on in each client."
-			+ " Your clients only talk to each other, on this computer",
+			+ " They share it through files in the plugin's folder, on this computer only",
 		position = 3
 	)
 	default boolean combineAccounts()

@@ -27,71 +27,64 @@ package com.pipwindows.link;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
-import java.io.BufferedReader;
-import java.io.Closeable;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.Reader;
-import java.io.Writer;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ExecutorService;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.client.util.Filepath;
 
 /**
  * Joins the clients open on this computer, so that one of them can show every account.
  * <p>
- * They all try to open the same local port. The one that gets it shows the window, and the others connect to it and send
- * it their account. When it closes, the others try for the port again. Only this computer can connect, and both sides
- * have to prove they know the key in the plugin's folder before anything is sent.
+ * They share a folder. The client that gets the lock in it shows the window, and the others each save their account to a
+ * file of their own, which that one reads. When it closes, another gets the lock. Files are saved when something
+ * changes, and every few seconds so that the others know the client is still open.
  * <p>
- * The other way, the client with the window only sends how the window is arranged, which skill to watch, and whether to
- * send the account's chat too.
+ * The other way, the client with the window only saves how the window is arranged, which skill to watch, and whose chat
+ * it needs.
  * <p>
  * Free of the client so it can be unit tested. Use a new one after stopping.
  */
 @Slf4j
 public final class AccountLink
 {
-	private static final int CONNECT_MS = 1000;
-	private static final int HANDSHAKE_MS = 2000;
-	/** Both sides send an empty line this often, so that a frozen client is noticed. */
+	private static final int POLL_MS = 200;
+	/** How often to save when nothing has changed. */
 	private static final int BEAT_MS = 3000;
+	/** A client that hasn't saved for this long is closed or frozen. */
 	private static final int SILENCE_MS = 10_000;
-	private static final int RETRY_MS = 3000;
-	/** How many times to retry quickly after losing the client that shows the window, before showing this one's. */
-	private static final int QUICK_TRIES = 10;
-	private static final int MAX_LINE = 16_384;
-	/** Chat is sent as a picture. */
-	private static final int MAX_CHAT_LINE = 2_000_000;
+	/** Reading can fail for a moment while a file is being replaced. */
+	private static final int UNREADABLE_MS = 1000;
+	/** Files left behind by a crash are deleted after this long. */
+	private static final int LEFTOVER_MS = 60_000;
+	private static final int MAX_ACCOUNT = 16_384;
+	private static final int MAX_WINDOW = 65_536;
+	/** Chat is saved as a picture. */
+	private static final int MAX_CHAT = 2_000_000;
 	private static final int MAX_CLIENTS = 20;
 
-	/** Gets the key. May touch the disk. */
-	public interface Secret
+	private static final String WINDOW_FILE = "window.json";
+	private static final Pattern CLIENT_FILE = Pattern.compile("(account|chat)-([0-9a-f]{16})\\.json(\\.tmp)?");
+
+	/** Gets the folder to share, which nothing else may use. May touch the disk. */
+	public interface Folder
 	{
-		String read() throws IOException;
+		Filepath get() throws IOException;
 	}
 
 	@Value
@@ -102,7 +95,7 @@ public final class AccountLink
 		List<AccountSnapshot> others;
 	}
 
-	/** Called on other threads, and mustn't block. */
+	/** Called on another thread, and mustn't block. */
 	public interface Listener
 	{
 		void onChanged(State state);
@@ -120,502 +113,201 @@ public final class AccountLink
 		void onChat(String account, ChatPicture chat);
 	}
 
-	/** What the other clients send: their chat, or if that's null, their account, which is null while logged out. */
+	/** What each of the other clients saves. */
 	@Value
 	private static class Report
 	{
+		/** Null while logged out. */
 		AccountSnapshot account;
-		ChatPicture chat;
+		/** Goes up when there's a new picture in the chat file. 0 when there's none. */
+		long chat;
 	}
 
-	/** What the client that shows the window sends. All but one are null. */
+	/** What the client that shows the window saves. */
 	@Value
-	private static class Message
+	private static class Orders
 	{
+		/** A new one each time a client takes over, which starts the numbers again. */
+		String host;
 		SharedWindow window;
-		String watch;
-		ChatRequest chat;
+		/** Whose chat it needs, or null. */
+		ChatOrder chat;
+		/** The last skill picked for each client. */
+		Map<String, WatchOrder> watch;
+	}
+
+	/** Numbered, so that asking for the same thing twice counts as two. */
+	@Value
+	private static class ChatOrder
+	{
+		String client;
+		long number;
+		ChatRequest request;
+	}
+
+	@Value
+	private static class WatchOrder
+	{
+		long number;
+		String skill;
+	}
+
+	/** Another client, as the one with the window last read it. */
+	private static final class Other
+	{
+		private AccountSnapshot account;
+		private long readAt;
+		private long chat;
+		private long chatRead;
 	}
 
 	private final Gson gson;
-	private final int port;
-	private final Secret secret;
+	private final Folder folder;
 	private final Listener listener;
-	private final ExecutorService pool;
-	/** Also does all the sending, apart from introductions, so lines can't get mixed up. */
-	private final ScheduledExecutorService timer;
+	private final ScheduledExecutorService thread;
+	private final String id = randomId();
+	private final String accountFile = "account-" + id + ".json";
+	private final String chatFile = "chat-" + id + ".json";
 
-	// Everything below is guarded by this
-	private final Set<Socket> sockets = new HashSet<>();
-	private final Map<Socket, Writer> clients = new LinkedHashMap<>();
-	private final Map<Socket, AccountSnapshot> accounts = new LinkedHashMap<>();
-	private ServerSocket server;
-	private Writer upstream;
+	private volatile boolean stopped;
+
+	// Everything below is used on the thread only
+	private LinkFolder files;
+	private State told;
+	private long polledAt = System.nanoTime();
+	private long savedAt;
+	private boolean unsaved;
 	private AccountSnapshot own;
 	private SharedWindow window;
+	/** Until another client turns out to have the window. */
+	private boolean showing = true;
+
+	// While another client has the window
+	private boolean joined;
+	private long hostSeenAt;
+	private String host;
+	private long watchFollowed;
+	private long chatFollowed;
+	private boolean chatAsked;
+	private String unsavedChat;
+	private long chatPictures;
+	/** 0 when there's no picture in the chat file. */
+	private long chatSaved;
+
+	// While this one has it
+	private boolean hosting;
+	private final Map<String, Other> others = new TreeMap<>();
+	private final Map<String, WatchOrder> watch = new HashMap<>();
+	private long orders;
 	private String chatAccount = "";
 	private ChatRequest chatRequest = ChatRequest.NONE;
-	/** The client that was asked for its chat, or null, and what it was asked for. */
-	private Socket asked;
-	private ChatRequest askedFor = ChatRequest.NONE;
-	private int quickTries;
-	private boolean stopped;
+	private ChatOrder chatOrder;
 
-	public AccountLink(Gson gson, int port, Secret secret, Listener listener)
+	public AccountLink(Gson gson, Folder folder, Listener listener)
 	{
 		this.gson = gson;
-		this.port = port;
-		this.secret = secret;
+		this.folder = folder;
 		this.listener = listener;
-		ThreadFactory threads = task ->
+		thread = Executors.newSingleThreadScheduledExecutor(task ->
 		{
-			Thread thread = new Thread(task, "pip-windows-link");
-			thread.setDaemon(true);
-			return thread;
-		};
-		pool = Executors.newCachedThreadPool(threads);
-		timer = Executors.newSingleThreadScheduledExecutor(threads);
+			Thread created = new Thread(task, "pip-windows-link");
+			created.setDaemon(true);
+			return created;
+		});
 	}
 
 	public void start()
 	{
-		timer.execute(this::join);
-		timer.scheduleWithFixedDelay(this::beat, BEAT_MS, BEAT_MS, TimeUnit.MILLISECONDS);
+		thread.scheduleWithFixedDelay(this::poll, 0, POLL_MS, TimeUnit.MILLISECONDS);
 	}
 
-	public synchronized void stop()
-	{
-		stopped = true;
-		timer.shutdownNow();
-		pool.shutdownNow();
-		// Reading ignores interrupts, but not this
-		sockets.forEach(AccountLink::close);
-		if (server != null)
-		{
-			close(server);
-		}
-	}
-
-	/** Sets this client's account, or null while it's logged out. */
-	public synchronized void publish(AccountSnapshot account)
-	{
-		own = account;
-		if (!stopped && upstream != null)
-		{
-			timer.execute(this::sendOwn);
-		}
-	}
-
-	/** Tells the others how the window is arranged. Does nothing unless this client is the one showing it. */
-	public synchronized void publishWindow(SharedWindow arranged)
-	{
-		if (stopped || !isShowing() || !arranged.isValid() || arranged.equals(window))
-		{
-			return;
-		}
-		window = arranged;
-		List<Writer> writers = new ArrayList<>(clients.values());
-		timer.execute(() -> writers.forEach(writer -> sendOrLeave(writer, gson.toJson(new Message(arranged, null, null)))));
-	}
-
-	/** Asks one account's client for its chat, now or when it joins, and any other to stop sending it. */
-	public synchronized void askForChat(String account, ChatRequest request)
-	{
-		chatAccount = account;
-		chatRequest = request;
-		updateChat();
-	}
-
-	private void updateChat()
-	{
-		Socket from = null;
-		for (Map.Entry<Socket, AccountSnapshot> entry : accounts.entrySet())
-		{
-			if (!chatRequest.isNone() && entry.getValue().getName().equals(chatAccount))
-			{
-				from = entry.getKey();
-			}
-		}
-		if (asked != null && asked != from)
-		{
-			ask(asked, ChatRequest.NONE);
-		}
-		if (from != null && (from != asked || !chatRequest.equals(askedFor)))
-		{
-			ask(from, chatRequest);
-		}
-		asked = from;
-		askedFor = chatRequest;
-	}
-
-	private void ask(Socket socket, ChatRequest request)
-	{
-		Writer writer = clients.get(socket);
-		if (writer != null && !stopped)
-		{
-			timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, null, request))));
-		}
-	}
-
-	/** Sends this account's chat to the client that shows the window. The picture is made on another thread. */
-	public synchronized void publishChat(Supplier<ChatPicture> chat)
-	{
-		Writer to = upstream;
-		if (!stopped && to != null)
-		{
-			timer.execute(() ->
-			{
-				String line = gson.toJson(new Report(null, chat.get()));
-				if (line.length() < MAX_CHAT_LINE)
-				{
-					sendOrLeave(to, line);
-				}
-			});
-		}
-	}
-
-	/** Asks another account's client to watch a skill. */
-	public synchronized void watch(String account, String skill)
+	/** @return done once this client's files are gone, for those that need to wait for it */
+	public synchronized Future<?> stop()
 	{
 		if (stopped)
 		{
-			return;
+			return CompletableFuture.completedFuture(null);
 		}
-		accounts.forEach((socket, other) ->
+		stopped = true;
+		Future<?> left = thread.submit(this::leave);
+		// Cancels the polling, but still does the above
+		thread.shutdown();
+		return left;
+	}
+
+	/** Sets this client's account, or null while it's logged out. */
+	public void publish(AccountSnapshot account)
+	{
+		run(() ->
 		{
-			Writer writer = clients.get(socket);
-			if (writer != null && other.getName().equals(account))
+			own = account;
+			unsaved |= joined;
+		});
+	}
+
+	/** Tells the others how the window is arranged. Does nothing unless this client is the one showing it. */
+	public void publishWindow(SharedWindow arranged)
+	{
+		run(() ->
+		{
+			if (showing && arranged.isValid() && !arranged.equals(window))
 			{
-				timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(null, skill, null))));
+				window = arranged;
+				unsaved |= hosting;
 			}
 		});
 	}
 
-	private void join()
+	/** Asks one account's client for its chat, now or when it joins, and any other to stop sending it. */
+	public void askForChat(String account, ChatRequest request)
 	{
-		synchronized (this)
+		run(() ->
 		{
-			if (stopped || server != null || upstream != null)
-			{
-				return;
-			}
-		}
-		try
-		{
-			ServerSocket opened = new ServerSocket();
-			try
-			{
-				opened.bind(address(), MAX_CLIENTS);
-			}
-			catch (IOException e)
-			{
-				opened.close();
-				throw e;
-			}
-			synchronized (this)
-			{
-				if (stopped)
-				{
-					close(opened);
-					return;
-				}
-				server = opened;
-				quickTries = 0;
-				changed();
-				pool.execute(() -> accept(opened));
-			}
-		}
-		catch (IOException e)
-		{
-			// Another client has it
-			run(this::connect);
-		}
+			chatAccount = account;
+			chatRequest = request;
+			updateChat();
+		});
 	}
 
-	private void accept(ServerSocket opened)
+	/** Sends this account's chat to the client that shows the window. The picture is made on another thread. */
+	public void publishChat(Supplier<ChatPicture> chat)
 	{
-		try
+		run(() ->
 		{
-			while (true)
+			if (chatAsked)
 			{
-				Socket socket = opened.accept();
-				run(() -> serve(socket));
+				String json = gson.toJson(chat.get());
+				unsavedChat = json.length() <= MAX_CHAT ? json : null;
 			}
-		}
-		catch (IOException e)
-		{
-			log.debug("No longer accepting clients", e);
-		}
+		});
 	}
 
-	/** Receives another client's account until it leaves. */
-	private void serve(Socket socket)
+	/** Asks another account's client to watch a skill. */
+	public void watch(String account, String skill)
 	{
-		try (socket)
+		run(() -> others.forEach((client, other) ->
 		{
-			if (!track(socket))
+			if (other.account != null && other.account.getName().equals(account))
 			{
-				return;
+				watch.put(client, new WatchOrder(++orders, skill));
+				unsaved = true;
 			}
-			Reader reader = reader(socket);
-			Writer writer = writer(socket);
-			String key = secret.read();
-			String theirs = readLine(reader);
-			String ours = SecretFile.random();
-			send(writer, ours);
-			send(writer, proof(key, "host", theirs, ours));
-			check(proof(key, "client", theirs, ours), readLine(reader));
-
-			socket.setSoTimeout(SILENCE_MS);
-			synchronized (this)
-			{
-				if (stopped)
-				{
-					return;
-				}
-				clients.put(socket, writer);
-				SharedWindow arranged = window;
-				if (arranged != null)
-				{
-					timer.execute(() -> sendOrLeave(writer, gson.toJson(new Message(arranged, null, null))));
-				}
-			}
-			while (true)
-			{
-				String line = readLine(reader, MAX_CHAT_LINE);
-				if (!line.isEmpty())
-				{
-					receive(socket, gson.fromJson(line, Report.class));
-				}
-			}
-		}
-		catch (IOException | JsonParseException e)
-		{
-			log.debug("A client left", e);
-		}
-		finally
-		{
-			synchronized (this)
-			{
-				sockets.remove(socket);
-				clients.remove(socket);
-				if (accounts.remove(socket) != null)
-				{
-					updateChat();
-					changed();
-				}
-			}
-		}
+		}));
 	}
 
-	private void receive(Socket socket, Report report) throws IOException
-	{
-		if (report == null)
-		{
-			throw new IOException("Unexpected message");
-		}
-		if (report.getChat() == null)
-		{
-			receiveAccount(socket, report.getAccount());
-		}
-		else
-		{
-			receiveChat(socket, report.getChat());
-		}
-	}
-
-	private void receiveChat(Socket socket, ChatPicture chat) throws IOException
-	{
-		if (!chat.isValid())
-		{
-			throw new IOException("Unexpected chat");
-		}
-		String account;
-		synchronized (this)
-		{
-			if (stopped || socket != asked)
-			{
-				// Sent just before it was told to stop
-				return;
-			}
-			account = accounts.get(socket).getName();
-		}
-		listener.onChat(account, chat);
-	}
-
-	private synchronized void receiveAccount(Socket socket, AccountSnapshot account) throws IOException
-	{
-		if (account == null)
-		{
-			accounts.remove(socket);
-		}
-		else if (account.isValid())
-		{
-			accounts.put(socket, account);
-		}
-		else
-		{
-			throw new IOException("Unexpected account");
-		}
-		updateChat();
-		changed();
-	}
-
-	/** Sends this account to the client that shows the window, until that one closes. */
-	private void connect()
-	{
-		Socket socket = new Socket();
-		try (socket)
-		{
-			if (!track(socket))
-			{
-				return;
-			}
-			socket.connect(address(), CONNECT_MS);
-			Reader reader = reader(socket);
-			Writer writer = writer(socket);
-			String key = secret.read();
-			String ours = SecretFile.random();
-			send(writer, ours);
-			String theirs = readLine(reader);
-			check(proof(key, "host", ours, theirs), readLine(reader));
-			send(writer, proof(key, "client", ours, theirs));
-
-			socket.setSoTimeout(SILENCE_MS);
-			synchronized (this)
-			{
-				if (stopped)
-				{
-					return;
-				}
-				upstream = writer;
-				quickTries = QUICK_TRIES;
-				changed();
-				timer.execute(this::sendOwn);
-			}
-			while (true)
-			{
-				String line = readLine(reader);
-				if (!line.isEmpty())
-				{
-					follow(gson.fromJson(line, Message.class));
-				}
-			}
-		}
-		catch (IOException | JsonParseException e)
-		{
-			log.debug("Not connected to another client", e);
-		}
-		finally
-		{
-			retry(socket);
-		}
-	}
-
-	private synchronized void follow(Message message)
-	{
-		if (stopped || message == null)
-		{
-			return;
-		}
-		if (message.getWindow() != null && message.getWindow().isValid())
-		{
-			window = message.getWindow();
-			listener.onWindow(window);
-		}
-		if (message.getWatch() != null)
-		{
-			listener.onWatch(message.getWatch());
-		}
-		if (message.getChat() != null && message.getChat().isValid())
-		{
-			listener.onChatAsked(message.getChat());
-		}
-	}
-
-	private synchronized void retry(Socket socket)
-	{
-		sockets.remove(socket);
-		upstream = null;
-		if (stopped)
-		{
-			return;
-		}
-		listener.onChatAsked(ChatRequest.NONE);
-		int delay = RETRY_MS;
-		if (quickTries > 0)
-		{
-			quickTries--;
-			// Different for each client, so that one gets the port and the rest find it open
-			delay = ThreadLocalRandom.current().nextInt(20, 200);
-		}
-		if (quickTries == 0)
-		{
-			changed();
-		}
-		timer.schedule(this::join, delay, TimeUnit.MILLISECONDS);
-	}
-
-	private void sendOwn()
-	{
-		Writer to;
-		AccountSnapshot account;
-		synchronized (this)
-		{
-			to = upstream;
-			account = own;
-		}
-		if (to != null)
-		{
-			sendOrLeave(to, gson.toJson(new Report(account, null)));
-		}
-	}
-
-	private void beat()
-	{
-		List<Writer> writers;
-		synchronized (this)
-		{
-			writers = new ArrayList<>(clients.values());
-			if (upstream != null)
-			{
-				writers.add(upstream);
-			}
-		}
-		writers.forEach(writer -> sendOrLeave(writer, ""));
-	}
-
-	private static void sendOrLeave(Writer writer, String line)
-	{
-		try
-		{
-			send(writer, line);
-		}
-		catch (IOException e)
-		{
-			// The thread that reads from it notices too, and tidies up
-			log.debug("Couldn't send", e);
-		}
-	}
-
-	private void changed()
-	{
-		if (!stopped)
-		{
-			listener.onChanged(new State(isShowing(), new ArrayList<>(accounts.values())));
-		}
-	}
-
-	private boolean isShowing()
-	{
-		return upstream == null && quickTries == 0;
-	}
-
+	/** Runs something that may need saving afterwards. */
 	private void run(Runnable task)
 	{
 		try
 		{
-			pool.execute(task);
+			thread.execute(() ->
+			{
+				if (!stopped)
+				{
+					task.run();
+					save();
+				}
+			});
 		}
 		catch (RejectedExecutionException e)
 		{
@@ -623,91 +315,371 @@ public final class AccountLink
 		}
 	}
 
-	/** Remembers a socket so that stopping closes it. */
-	private synchronized boolean track(Socket socket) throws IOException
+	private void poll()
 	{
-		if (stopped || sockets.size() >= MAX_CLIENTS)
+		if (stopped)
 		{
-			return false;
+			return;
 		}
-		sockets.add(socket);
-		socket.setTcpNoDelay(true);
-		socket.setSoTimeout(HANDSHAKE_MS);
-		return true;
-	}
-
-	private InetSocketAddress address()
-	{
-		return new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
-	}
-
-	private static Reader reader(Socket socket) throws IOException
-	{
-		return new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-	}
-
-	private static Writer writer(Socket socket) throws IOException
-	{
-		return new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);
-	}
-
-	private static void send(Writer writer, String line) throws IOException
-	{
-		writer.write(line + "\n");
-		writer.flush();
-	}
-
-	private static String readLine(Reader reader) throws IOException
-	{
-		return readLine(reader, MAX_LINE);
-	}
-
-	/** Like BufferedReader's, but doesn't let the other side fill up the memory, and throws at the end. */
-	private static String readLine(Reader reader, int max) throws IOException
-	{
-		StringBuilder line = new StringBuilder();
-		for (int c = reader.read(); c != '\n'; c = reader.read())
+		long now = System.nanoTime();
+		if (passed(polledAt, now, SILENCE_MS))
 		{
-			if (c < 0 || line.length() >= max)
+			// The computer was asleep, so the others need a moment too
+			hostSeenAt = now;
+		}
+		polledAt = now;
+		try
+		{
+			if (files == null)
 			{
-				throw new IOException(c < 0 ? "Closed" : "Line too long");
+				files = new LinkFolder(folder.get());
 			}
-			line.append((char) c);
+			if (!hosting && files.tryLock())
+			{
+				takeOver();
+			}
+			if (hosting)
+			{
+				readOthers(now);
+			}
+			else
+			{
+				follow(now);
+			}
 		}
-		return line.toString();
+		catch (IOException | UncheckedIOException e)
+		{
+			// If the folder can't be used at all, this client keeps showing its own window
+			log.debug("Couldn't use the shared folder", e);
+		}
+		save();
+		tell();
 	}
 
-	private static String proof(String key, String side, String client, String host) throws IOException
+	private void takeOver()
+	{
+		hosting = true;
+		joined = false;
+		showing = true;
+		host = randomId();
+		unsaved = true;
+		stopChat();
+		delete(accountFile);
+	}
+
+	// ---- The client that shows the window ----
+
+	private void readOthers(long now) throws IOException
+	{
+		List<Matcher> found = new ArrayList<>();
+		for (String name : files.list())
+		{
+			Matcher file = CLIENT_FILE.matcher(name);
+			if (file.matches())
+			{
+				found.add(file);
+			}
+		}
+		for (Matcher file : found)
+		{
+			if (file.group(1).equals("account") && file.group(3) == null)
+			{
+				readOther(file.group(2), file.group(), now);
+			}
+		}
+		others.values().removeIf(other -> passed(other.readAt, now, UNREADABLE_MS));
+		unsaved |= watch.keySet().retainAll(others.keySet());
+		updateChat();
+		readChat();
+		for (Matcher file : found)
+		{
+			if (!others.containsKey(file.group(2)))
+			{
+				deleteLeftover(file.group());
+			}
+		}
+	}
+
+	private void readOther(String client, String name, long now)
 	{
 		try
 		{
-			Mac mac = Mac.getInstance("HmacSHA256");
-			mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-			return SecretFile.hex(mac.doFinal((side + " " + client + " " + host).getBytes(StandardCharsets.UTF_8)));
+			if (files.age(name) > SILENCE_MS)
+			{
+				return;
+			}
+			Report report = gson.fromJson(files.read(name, MAX_ACCOUNT), Report.class);
+			if (report == null || report.getAccount() != null && !report.getAccount().isValid()
+				|| !others.containsKey(client) && others.size() >= MAX_CLIENTS)
+			{
+				return;
+			}
+			Other other = others.computeIfAbsent(client, key -> new Other());
+			other.account = report.getAccount();
+			other.chat = report.getChat();
+			other.readAt = now;
 		}
-		catch (GeneralSecurityException e)
+		catch (IOException | JsonParseException e)
 		{
-			throw new IOException(e);
+			log.debug("Couldn't read an account", e);
 		}
 	}
 
-	private static void check(String expected, String actual) throws IOException
+	private void updateChat()
 	{
-		if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8)))
+		String from = null;
+		for (Map.Entry<String, Other> entry : others.entrySet())
 		{
-			throw new IOException("Wrong key");
+			AccountSnapshot account = entry.getValue().account;
+			if (!chatRequest.isNone() && account != null && account.getName().equals(chatAccount))
+			{
+				from = entry.getKey();
+			}
+		}
+		if (from == null)
+		{
+			unsaved |= chatOrder != null;
+			chatOrder = null;
+		}
+		else if (chatOrder == null || !chatOrder.getClient().equals(from) || !chatOrder.getRequest().equals(chatRequest))
+		{
+			chatOrder = new ChatOrder(from, ++orders, chatRequest);
+			unsaved = true;
 		}
 	}
 
-	private static void close(Closeable closeable)
+	private void readChat()
+	{
+		Other from = chatOrder == null ? null : others.get(chatOrder.getClient());
+		if (from == null || from.chat == 0 || from.chat == from.chatRead)
+		{
+			return;
+		}
+		try
+		{
+			ChatPicture chat = gson.fromJson(files.read("chat-" + chatOrder.getClient() + ".json", MAX_CHAT), ChatPicture.class);
+			from.chatRead = from.chat;
+			if (chat != null && chat.isValid())
+			{
+				listener.onChat(from.account.getName(), chat);
+			}
+		}
+		catch (IOException | JsonParseException e)
+		{
+			log.debug("Couldn't read the chat", e);
+		}
+	}
+
+	private void deleteLeftover(String name)
 	{
 		try
 		{
-			closeable.close();
+			if (files.age(name) > LEFTOVER_MS)
+			{
+				files.delete(name);
+			}
 		}
 		catch (IOException e)
 		{
-			log.debug("Couldn't close", e);
+			log.debug("Couldn't delete a leftover file", e);
 		}
+	}
+
+	// ---- The others ----
+
+	private void follow(long now)
+	{
+		if (!joined)
+		{
+			joined = true;
+			showing = false;
+			unsaved = true;
+			hostSeenAt = now;
+		}
+		Orders latest = readOrders();
+		if (latest != null)
+		{
+			hostSeenAt = now;
+			showing = false;
+			follow(latest);
+		}
+		else if (passed(hostSeenAt, now, SILENCE_MS))
+		{
+			// It's frozen, and a window that doesn't change is worse than two
+			showing = true;
+			stopChat();
+		}
+	}
+
+	/** @return null if they can't be read, or are too old */
+	private Orders readOrders()
+	{
+		try
+		{
+			if (files.age(WINDOW_FILE) > SILENCE_MS)
+			{
+				return null;
+			}
+			Orders latest = gson.fromJson(files.read(WINDOW_FILE, MAX_WINDOW), Orders.class);
+			return latest == null || latest.getHost() == null ? null : latest;
+		}
+		catch (IOException | JsonParseException e)
+		{
+			log.debug("Couldn't read the shared window", e);
+			return null;
+		}
+	}
+
+	private void follow(Orders latest)
+	{
+		if (!latest.getHost().equals(host))
+		{
+			host = latest.getHost();
+			watchFollowed = 0;
+			chatFollowed = 0;
+		}
+		SharedWindow arranged = latest.getWindow();
+		if (arranged != null && arranged.isValid() && !arranged.equals(window))
+		{
+			window = arranged;
+			listener.onWindow(arranged);
+		}
+		WatchOrder picked = latest.getWatch() == null ? null : latest.getWatch().get(id);
+		if (picked != null && picked.getSkill() != null && picked.getNumber() != watchFollowed)
+		{
+			watchFollowed = picked.getNumber();
+			listener.onWatch(picked.getSkill());
+		}
+		ChatOrder chat = latest.getChat();
+		if (chat == null || !id.equals(chat.getClient()) || chat.getRequest() == null || !chat.getRequest().isValid())
+		{
+			stopChat();
+		}
+		else if (!chatAsked || chat.getNumber() != chatFollowed)
+		{
+			chatAsked = true;
+			chatFollowed = chat.getNumber();
+			listener.onChatAsked(chat.getRequest());
+		}
+	}
+
+	private void stopChat()
+	{
+		if (chatAsked)
+		{
+			chatAsked = false;
+			listener.onChatAsked(ChatRequest.NONE);
+		}
+		unsavedChat = null;
+		if (chatSaved != 0)
+		{
+			// Nobody needs it anymore, so don't leave it lying around
+			chatSaved = 0;
+			unsaved |= joined;
+			delete(chatFile);
+		}
+	}
+
+	// ---- Both ----
+
+	/** Saves what changed. What can't be saved now is tried again at the next poll. */
+	private void save()
+	{
+		if (files == null || !hosting && !joined)
+		{
+			return;
+		}
+		try
+		{
+			if (unsavedChat != null)
+			{
+				files.write(chatFile, unsavedChat);
+				unsavedChat = null;
+				chatSaved = ++chatPictures;
+				unsaved = true;
+			}
+			long now = System.nanoTime();
+			if (unsaved || passed(savedAt, now, BEAT_MS))
+			{
+				if (hosting)
+				{
+					files.write(WINDOW_FILE, gson.toJson(new Orders(host, window, chatOrder, watch)));
+				}
+				else
+				{
+					files.write(accountFile, gson.toJson(new Report(own, chatSaved)));
+				}
+				unsaved = false;
+				savedAt = now;
+			}
+		}
+		catch (IOException e)
+		{
+			log.debug("Couldn't save for the other clients", e);
+		}
+	}
+
+	private void tell()
+	{
+		List<AccountSnapshot> accounts = new ArrayList<>();
+		for (Other other : others.values())
+		{
+			if (other.account != null)
+			{
+				accounts.add(other.account);
+			}
+		}
+		State state = new State(showing, accounts);
+		if (!stopped && !state.equals(told))
+		{
+			told = state;
+			listener.onChanged(state);
+		}
+	}
+
+	private void leave()
+	{
+		if (files == null)
+		{
+			return;
+		}
+		delete(accountFile);
+		delete(chatFile);
+		if (hosting)
+		{
+			// Before letting go of the lock, since the next client saves its own
+			delete(WINDOW_FILE);
+		}
+		try
+		{
+			files.close();
+		}
+		catch (IOException e)
+		{
+			log.debug("Couldn't close the shared folder", e);
+		}
+	}
+
+	private void delete(String name)
+	{
+		try
+		{
+			files.delete(name);
+		}
+		catch (IOException e)
+		{
+			// The client with the window deletes it later
+			log.debug("Couldn't delete a shared file", e);
+		}
+	}
+
+	private static boolean passed(long since, long now, long ms)
+	{
+		return now - since > TimeUnit.MILLISECONDS.toNanos(ms);
+	}
+
+	private static String randomId()
+	{
+		return String.format("%016x", ThreadLocalRandom.current().nextLong());
 	}
 }

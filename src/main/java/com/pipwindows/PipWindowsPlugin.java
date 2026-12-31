@@ -29,7 +29,6 @@ import com.google.inject.Provides;
 import com.pipwindows.chat.ChatDisplay;
 import com.pipwindows.chat.ChatLender;
 import com.pipwindows.inventory.InventoryDisplay;
-import com.pipwindows.link.SecretFile;
 import com.pipwindows.share.AlertSharer;
 import com.pipwindows.skill.SkillDisplay;
 import com.pipwindows.window.CanvasWindow;
@@ -92,7 +91,7 @@ public class PipWindowsPlugin extends Plugin
 		chatDisplay.startUp();
 		eventBus.register(chatDisplay);
 		eventBus.register(chatLender);
-		accountsDisplay.startUp(() -> SecretFile.read(getPluginDirectory()));
+		accountsDisplay.startUp(() -> getPluginDirectory().joinSegment("accounts"));
 		eventBus.register(accountsDisplay);
 		alertSharer.startUp(this::getPluginDirectory);
 	}

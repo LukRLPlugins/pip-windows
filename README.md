@@ -70,12 +70,12 @@ theirs. If it closes, another takes over with the same layout.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
 - There's one chat, and you choose whose it shows: click the name above it, or pick "Chat from..." in the menu. The tabs then
   filter that account's chat. Until you choose, or while that account is logged out, it shows the client that has the window.
-  An account's chat is only sent while you've picked it and the chat is showing.
+  An account's chat is only shared while you've picked it and the chat is showing.
 
-Your clients only talk to each other, on your own computer. They prove to each other that they can read a key in the plugin's
-folder before sharing anything. The only things the window sends back are which skill to watch, whose chat to
-show and how the window is arranged.
-Nothing you do in it reaches the game.
+Your clients share small files in `.runelite/plugin-data/pip-windows/accounts`, and don't use the network. Each one saves its
+character's name, inventory and skill, and its chat only while it's shown. The window's client saves which skill to watch,
+whose chat to show and how the window is arranged. The files are deleted when a client closes, and what a crash leaves
+behind is deleted the next time you combine accounts. Nothing you do in the window reaches the game.
 
 ## Sharing alerts with other programs
 Turn on "Share alerts" to save which characters are waiting for you to a file, so that something like a Stream Deck key can

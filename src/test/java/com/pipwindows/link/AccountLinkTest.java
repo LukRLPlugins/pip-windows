@@ -34,19 +34,24 @@ import static org.junit.Assert.fail;
 import com.google.gson.Gson;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import net.runelite.client.util.Filepath;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class AccountLinkTest
 {
@@ -61,10 +66,10 @@ public class AccountLinkTest
 		private volatile ChatRequest asked = ChatRequest.NONE;
 		private volatile String chat = "";
 
-		private Peer(String name, int port, String key)
+		private Peer(String name, Path folder)
 		{
 			this.name = name;
-			link = new AccountLink(new Gson(), port, () -> key, new AccountLink.Listener()
+			link = new AccountLink(new Gson(), () -> Filepath.Unchecked.getRooted(folder), new AccountLink.Listener()
 			{
 				@Override
 				public void onChanged(AccountLink.State now)
@@ -111,21 +116,25 @@ public class AccountLinkTest
 	}
 
 	private final List<Peer> peers = new ArrayList<>();
-	private int port;
+
+	@Rule
+	public final TemporaryFolder temporary = new TemporaryFolder();
+	private Path folder;
 
 	@Before
-	public void findPort() throws IOException
+	public void makeFolder()
 	{
-		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()))
-		{
-			port = socket.getLocalPort();
-		}
+		// Doesn't exist yet, like the first time
+		folder = temporary.getRoot().toPath().resolve("plugin").resolve("accounts");
 	}
 
 	@After
-	public void stop()
+	public void stop() throws Exception
 	{
-		peers.forEach(peer -> peer.link.stop());
+		for (Peer peer : peers)
+		{
+			peer.link.stop().get(5, TimeUnit.SECONDS);
+		}
 	}
 
 	private static AccountSnapshot account(String name, int item)
@@ -134,9 +143,9 @@ public class AccountLinkTest
 			new SkillStatus("MINING", "AUTO", "ACTIVE", 0, 35, false));
 	}
 
-	private Peer open(String name, String key)
+	private Peer open(String name)
 	{
-		Peer peer = new Peer(name, port, key);
+		Peer peer = new Peer(name, folder);
 		peers.add(peer);
 		return peer;
 	}
@@ -154,10 +163,10 @@ public class AccountLinkTest
 	@Test
 	public void theFirstShowsTheOthers() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
-		Peer third = open("C", "key");
+		Peer second = open("B");
+		Peer third = open("C");
 		await("others arrive", () -> "B,C".equals(first.others()));
 		assertFalse(second.state.isShowing());
 		assertFalse(third.state.isShowing());
@@ -168,9 +177,9 @@ public class AccountLinkTest
 	@Test
 	public void changesArriveAndLoggingOutRemoves() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
+		Peer second = open("B");
 		await("arrives", () -> "B".equals(first.others()));
 		second.link.publish(account("B", 4151));
 		await("changes", () -> first.state.getOthers().contains(account("B", 4151)));
@@ -182,10 +191,10 @@ public class AccountLinkTest
 	@Test
 	public void anotherTakesOverWhenTheFirstCloses() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
-		Peer third = open("C", "key");
+		Peer second = open("B");
+		Peer third = open("C");
 		await("others arrive", () -> "B,C".equals(first.others()));
 
 		first.link.stop();
@@ -202,54 +211,145 @@ public class AccountLinkTest
 	@Test
 	public void leavingRemovesTheAccount() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
+		Peer second = open("B");
 		await("arrives", () -> "B".equals(first.others()));
 		second.link.stop();
 		await("leaves", () -> first.others().isEmpty());
 		assertTrue(first.state.isShowing());
 	}
 
-	@Test
-	public void theWrongKeyGetsNothing() throws InterruptedException
+	private List<String> files() throws IOException
 	{
-		Peer first = open("A", "key");
-		await("first shows", () -> first.state.isShowing());
-		Peer stranger = open("B", "guess");
-		await("refused", () -> stranger.state.isShowing());
-		assertEquals("", first.others());
-		assertEquals("", stranger.others());
+		try (Stream<Path> files = Files.list(folder))
+		{
+			return files.map(file -> file.getFileName().toString()).sorted().collect(Collectors.toList());
+		}
+	}
+
+	private Path save(String name, String text, int secondsAgo) throws IOException
+	{
+		Path file = folder.resolve(name);
+		Files.write(file, text.getBytes(StandardCharsets.UTF_8));
+		Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() - secondsAgo * 1000L));
+		return file;
 	}
 
 	@Test
-	public void ignoresOtherPrograms() throws InterruptedException, IOException
+	public void closingLeavesNothingBehind() throws Exception
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port))
+		Peer second = open("B");
+		first.link.askForChat("B", new ChatRequest(300, 104, null));
+		await("asked", () -> !second.asked.isNone());
+		second.link.publishChat(() -> chat("ALL"));
+		await("arrives", () -> "B ALL".equals(first.chat));
+		assertEquals(files().toString(), 4, files().size());
+
+		second.link.stop().get(5, TimeUnit.SECONDS);
+		first.link.stop().get(5, TimeUnit.SECONDS);
+		assertEquals(Collections.singletonList("window.lock"), files());
+	}
+
+	@Test
+	public void chatIsDeletedWhenNobodyNeedsIt() throws InterruptedException, IOException
+	{
+		Peer first = open("A");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B");
+		first.link.askForChat("B", new ChatRequest(300, 104, null));
+		await("asked", () -> !second.asked.isNone());
+		second.link.publishChat(() -> chat("ALL"));
+		await("arrives", () -> "B ALL".equals(first.chat));
+		first.link.askForChat("", ChatRequest.NONE);
+		await("told to stop", () -> second.asked.isNone());
+		await("deleted", () ->
 		{
-			socket.setSoTimeout(5000);
-			socket.getOutputStream().write("GET / HTTP/1.1\nHost: localhost\n\n".getBytes(StandardCharsets.UTF_8));
-			String reply = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-			assertFalse(reply, reply.contains("995"));
-		}
-		catch (IOException e)
-		{
-			// Being cut off is fine too
-		}
+			try
+			{
+				return files().stream().noneMatch(name -> name.startsWith("chat"));
+			}
+			catch (IOException e)
+			{
+				return false;
+			}
+		});
+	}
+
+	@Test
+	public void ignoresWhatCrashedClientsLeft() throws InterruptedException, IOException
+	{
+		Files.createDirectories(folder);
+		String left = new Gson().toJson(Collections.singletonMap("account", account("Ghost", 995)));
+		Path recent = save("account-0000000000000001.json", left, 20);
+		Path old = save("account-0000000000000002.json", left, 120);
+		Path oldChat = save("chat-0000000000000002.json", "{}", 120);
+		Path unfinished = save("account-0000000000000003.json.tmp", "{", 120);
+		Path unrelated = save("notes.txt", "mine", 120);
+		save("window.json", "{\"host\":\"x\",\"window\":null}", 120);
+
+		Peer first = open("A");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B");
+		await("arrives", () -> "B".equals(first.others()));
+		await("deletes what's old", () -> !Files.exists(old) && !Files.exists(oldChat) && !Files.exists(unfinished));
+		assertTrue("might only be slow", Files.exists(recent));
+		assertTrue("not ours", Files.exists(unrelated));
+		assertFalse(second.state.isShowing());
+	}
+
+	@Test
+	public void ignoresFilesItCannotUse() throws InterruptedException, IOException
+	{
+		Peer first = open("A");
+		await("first shows", () -> first.state.isShowing());
+		save("account-0000000000000001.json", "{\"account\":", 0);
+		save("account-0000000000000002.json", "", 0);
+		save("account-0000000000000003.json", "{\"account\":{\"name\":\"A;B\"}}", 0);
+		save("account-0000000000000004.json", "[1]", 0);
+		save("account-0000000000000005.json", " ".repeat(20_000), 0);
+		save("account-C.json", new Gson().toJson(Collections.singletonMap("account", account("C", 995))), 0);
+		open("B");
+		await("the good one arrives", () -> "B".equals(first.others()));
+	}
+
+	@Test
+	public void showsItsOwnWindowWhenTheFolderCannotBeUsed() throws InterruptedException, IOException
+	{
+		Files.createDirectories(folder.getParent());
+		Files.write(folder, new byte[0]);
+		Peer first = open("A");
+		Peer second = open("B");
+		await("both show", () -> first.state.isShowing() && second.state.isShowing());
 		assertEquals("", first.others());
-		assertTrue(first.state.isShowing());
+	}
+
+	@Test
+	public void frequentChangesAllArrive() throws InterruptedException
+	{
+		Peer first = open("A");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B");
+		await("arrives", () -> "B".equals(first.others()));
+		for (int i = 1; i <= 500; i++)
+		{
+			second.link.publish(account("B", i));
+			assertEquals("never drops out while its file is replaced", "B", first.others());
+			TimeUnit.MILLISECONDS.sleep(2);
+		}
+		await("the last one arrives", () -> first.state.getOthers().contains(account("B", 500)));
 	}
 
 	@Test
 	public void manyClientsCanJoin() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
 		for (int i = 0; i < 9; i++)
 		{
-			open("B" + i, "key");
+			open("B" + i);
 		}
 		await("all arrive", () -> first.state.getOthers().size() == 9);
 
@@ -263,10 +363,10 @@ public class AccountLinkTest
 	{
 		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null);
 		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B");
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
 		first.link.publishWindow(arranged);
-		Peer second = open("B", "key");
+		Peer second = open("B");
 		await("sent on joining", () -> arranged.equals(second.window));
 		first.link.publishWindow(moved);
 		await("sent on changing", () -> moved.equals(second.window));
@@ -274,17 +374,17 @@ public class AccountLinkTest
 
 		first.link.stop();
 		await("takes over", () -> second.state.isShowing());
-		Peer third = open("C", "key");
+		Peer third = open("C");
 		await("passed on, without the change from the one that wasn't showing it", () -> moved.equals(third.window));
 	}
 
 	@Test
 	public void pickingASkillReachesOnlyThatAccount() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
-		Peer third = open("C", "key");
+		Peer second = open("B");
+		Peer third = open("C");
 		await("others arrive", () -> "B,C".equals(first.others()));
 		first.link.watch("C", "FISHING");
 		await("asked", () -> "FISHING".equals(third.watching));
@@ -300,12 +400,12 @@ public class AccountLinkTest
 	public void onlyThePickedAccountSendsItsChat() throws InterruptedException
 	{
 		ChatRequest request = new ChatRequest(300, 104, null);
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
 		// Asked for before it's there
 		first.link.askForChat("B", request);
-		Peer second = open("B", "key");
-		Peer third = open("C", "key");
+		Peer second = open("B");
+		Peer third = open("C");
 		await("asked on joining", () -> request.equals(second.asked));
 		await("others arrive", () -> "B,C".equals(first.others()));
 		assertEquals(ChatRequest.NONE, third.asked);
@@ -326,9 +426,9 @@ public class AccountLinkTest
 	@Test
 	public void chatStopsWhenTheWindowsClientCloses() throws InterruptedException
 	{
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
+		Peer second = open("B");
 		first.link.askForChat("B", new ChatRequest(300, 104, "CLAN"));
 		await("asked", () -> "CLAN".equals(second.asked.getTab()));
 		first.link.stop();
@@ -344,9 +444,9 @@ public class AccountLinkTest
 		{
 			busy.setRGB(random.nextInt(1000), random.nextInt(700), 0xFF00FF00);
 		}
-		Peer first = open("A", "key");
+		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
-		Peer second = open("B", "key");
+		Peer second = open("B");
 		first.link.askForChat("B", new ChatRequest(1000, 700, null));
 		await("asked", () -> !second.asked.isNone());
 		second.link.publishChat(() -> ChatPicture.of(busy, "ALL", true, false, false));

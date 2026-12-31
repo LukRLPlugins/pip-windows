@@ -26,9 +26,10 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   Dragging an edge changes the room, never the scale.
 - `window/GameFrame` paints the background, border and title around the canvas, using `window/GameSkin`: the game's own
   sprites (loaded at runtime with `SpriteManager`, never bundled) and text colours. Displays paint only their content.
-- `link/AccountLink`: joins the clients on this computer. Whoever opens the local port shows the window, the rest send it their
-  account, and they race for the port when it closes. Prototype: ask RuneLite's developers before it goes to the Hub.
-  Never send anything over it that acts on the game.
+- `link/AccountLink`: joins the clients on this computer through files in the plugin's `accounts` folder (`link/LinkFolder`), never
+  the network. Whoever gets the lock on `window.lock` shows the window and reads the others' files; the system frees the lock
+  if that client crashes. Each file has one writer and is replaced whole. All its work is on its own thread. Prototype: wait for
+  RuneLite's developers before it goes to the Hub. Never pass anything through it that acts on the game.
 - `AccountsDisplay`: runs the link. `OtherInventories` and `OtherSkills` show what arrives. A `Part` is one kind of display for
   one account, and own parts have an empty account name. The shared layout is saved by character name (`combinedParts`), so
   every client can load it, and only the client with the window changes it. Chat is the exception: there's one, saved as
