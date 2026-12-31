@@ -55,6 +55,9 @@ public class PipWindowsPlugin extends Plugin
 	private CharacterName characterName;
 
 	@Inject
+	private SettingsProfile settingsProfile;
+
+	@Inject
 	private GameSkin skin;
 
 	@Inject
@@ -84,6 +87,7 @@ public class PipWindowsPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		settingsProfile.settle();
 		skin.load();
 		eventBus.register(characterName);
 		window.startUp();
@@ -95,7 +99,7 @@ public class PipWindowsPlugin extends Plugin
 		chatDisplay.startUp();
 		eventBus.register(chatDisplay);
 		eventBus.register(chatLender);
-		accountsDisplay.startUp(() -> getPluginDirectory().joinSegment("accounts"));
+		accountsDisplay.startUp(this::getPluginDirectory);
 		eventBus.register(accountsDisplay);
 		alertSharer.startUp(this::getPluginDirectory);
 		windowSwitch.startUp();

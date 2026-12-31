@@ -28,6 +28,7 @@ package com.pipwindows.window;
 import com.pipwindows.CharacterName;
 import com.pipwindows.GameStates;
 import com.pipwindows.PipWindowsConfig;
+import com.pipwindows.SettingsProfile;
 import com.pipwindows.link.SharedWindow;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -70,11 +71,6 @@ public class CanvasWindow
 	private static final String LAYOUT = "windowParts";
 	/** From the first release, where parts were zoomed. Only read, so that version still works with the same settings. */
 	private static final String OLD_LAYOUT = "windowLayout";
-	// The same for every character, since they're all in it
-	private static final String COMBINED_LOCATION = "combinedLocation";
-	private static final String COMBINED_SCALE = "combinedScale";
-	private static final String COMBINED_LAYOUT = "combinedParts";
-	private static final String COMBINED_CHAT = "combinedChat";
 	private static final String ROLLED_UP = "windowRolledUp";
 	private static final int VISIBILITY_CHECK_MS = 200;
 	private static final String RESET = "Reset";
@@ -94,6 +90,9 @@ public class CanvasWindow
 
 	@Inject
 	private PipWindowsConfig config;
+
+	@Inject
+	private SettingsProfile settingsProfile;
 
 	@Inject
 	private CharacterName characterName;
@@ -116,6 +115,10 @@ public class CanvasWindow
 	private boolean rolledUp;
 	/** Whether the client that shows the window last said it was hidden. */
 	private boolean followedHidden;
+	// How the shared window is arranged. Kept here and not in the settings, which change with RuneLite's profile
+	private String sharedLayout;
+	private Point sharedLocation;
+	private Double sharedScale;
 	/** The character whose chat the user picked for the shared window, or null for this client's own. */
 	private String chatAccount;
 	private Runnable onChatChanged = () -> { };
@@ -281,6 +284,16 @@ public class CanvasWindow
 		setShown(!config.showWindow());
 	}
 
+	/** Keeps a shared window hidden or rolled up like it was, now that RuneLite has switched profiles. */
+	public void carryOver()
+	{
+		if (combined)
+		{
+			setShown(!hidden);
+			setRolledUp(rolledUp);
+		}
+	}
+
 	private void setRolledUp(boolean rolledUp)
 	{
 		// As with hiding, the rest happens when the setting changes
@@ -337,7 +350,7 @@ public class CanvasWindow
 
 	private void pickChat(String account)
 	{
-		saveChatAccount(account);
+		chatAccount = account;
 		if (!canvas.currentLayout().isShown(Part.CHAT))
 		{
 			canvas.setShown(Part.CHAT, true);
@@ -345,29 +358,22 @@ public class CanvasWindow
 		layoutChanged();
 	}
 
-	private void saveChatAccount(String account)
+	/** Takes in how the shared window is arranged, without showing it that way yet. */
+	public void remember(SharedWindow shared)
 	{
-		chatAccount = account;
-		if (account == null)
+		sharedLayout = shared.getLayout();
+		sharedScale = shared.getScale();
+		if (shared.getX() != null)
 		{
-			configManager.unsetConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT);
+			sharedLocation = new Point(shared.getX(), shared.getY());
 		}
-		else
-		{
-			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT, account);
-		}
+		chatAccount = shared.getChat();
 	}
 
 	/** Arranges the window like the client that's showing it, to be ready to take over. */
 	public void follow(SharedWindow shared)
 	{
-		configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT, shared.getLayout());
-		configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_SCALE, shared.getScale());
-		if (shared.getX() != null)
-		{
-			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, new Point(shared.getX(), shared.getY()));
-		}
-		saveChatAccount(shared.getChat());
+		remember(shared);
 		setRolledUp(shared.isRolledUp());
 		followedHidden = shared.isHidden();
 		setShown(!followedHidden);
@@ -471,14 +477,15 @@ public class CanvasWindow
 		}
 	}
 
-	private void applyConfig()
+	/** Brings the window in line with the settings. */
+	public void applyConfig()
 	{
 		if (window != null)
 		{
 			window.setOpacity(config.opacity());
 			boolean nowRolledUp = Boolean.TRUE.equals(
 				configManager.getConfiguration(PipWindowsConfig.GROUP, ROLLED_UP, Boolean.class));
-			if (hidden == config.showWindow() || rolledUp != nowRolledUp)
+			if (!settingsProfile.isSwitching() && (hidden == config.showWindow() || rolledUp != nowRolledUp))
 			{
 				shownChanged(!config.showWindow(), nowRolledUp);
 			}
@@ -689,7 +696,7 @@ public class CanvasWindow
 		edit(false);
 		if (combined)
 		{
-			saveChatAccount(null);
+			chatAccount = null;
 		}
 		// In a shared window, the accounts are placed beside each other again
 		canvas.setLayout(combined ? Layout.load(null, ownName) : new Layout());
@@ -756,19 +763,17 @@ public class CanvasWindow
 		// The client that shows the window decides, and this one only follows
 		else if (!shownElsewhere)
 		{
-			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT, canvas.currentLayout().save(ownName));
+			sharedLayout = canvas.currentLayout().save(ownName);
 			onSharedChanged.accept(shared());
 		}
 	}
 
 	private void restoreLayout()
 	{
-		String shared = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT) : null;
-		chatAccount = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT) : null;
 		canvas.setOwnName(combined ? ownName : null);
 		// Before the layout, so that the other parts don't take the chat's place
 		canvas.setChatFrom(chatFrom());
-		canvas.setLayout(shared != null ? Layout.load(shared, ownName) : characterLayout());
+		canvas.setLayout(combined && sharedLayout != null ? Layout.load(sharedLayout, ownName) : characterLayout());
 		publishShownParts();
 		resize();
 	}
@@ -810,8 +815,8 @@ public class CanvasWindow
 		}
 		else if (!shownElsewhere)
 		{
-			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, location);
-			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_SCALE, scale);
+			sharedLocation = location;
+			sharedScale = scale;
 			onSharedChanged.accept(shared());
 		}
 	}
@@ -834,15 +839,13 @@ public class CanvasWindow
 
 	private Point savedLocation()
 	{
-		Point shared = combined ? saved(COMBINED_LOCATION, Point.class) : null;
 		// Until the shared window has been moved, it starts where this character's was
-		return shared != null ? shared : saved(LOCATION, Point.class);
+		return combined && sharedLocation != null ? sharedLocation : saved(LOCATION, Point.class);
 	}
 
 	private double savedScale()
 	{
-		Double shared = combined ? saved(COMBINED_SCALE, Double.class) : null;
-		Double scale = shared != null ? shared : saved(SCALE, Double.class);
+		Double scale = combined && sharedScale != null ? sharedScale : saved(SCALE, Double.class);
 		return scale == null ? 1 : scale;
 	}
 

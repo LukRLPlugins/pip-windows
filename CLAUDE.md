@@ -34,9 +34,12 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
   if that client crashes. Each file has one writer and is replaced whole. All its work is on its own thread. Prototype: wait for
   RuneLite's developers before it goes to the Hub. Never pass anything through it that acts on the game.
 - `AccountsDisplay`: runs the link. `OtherInventories` and `OtherSkills` show what arrives. A `Part` is one kind of display for
-  one account, and own parts have an empty account name. The shared layout is saved by character name (`combinedParts`), so
-  every client can load it, and only the client with the window changes it. Chat is the exception: there's one, saved as
-  `CHAT@*`, and `combinedChat` says whose it shows. `chat/ChatLender` draws it in that account's client, only while asked.
+  one account, and own parts have an empty account name. The shared layout is saved by character name, so every
+  client can load it, and only the client with the window changes it. Chat is the exception: there's one, saved as
+  `CHAT@*`, and `SharedWindow.chat` says whose it shows. `chat/ChatLender` draws it in that account's client, only while asked.
+- `link/SharedSettings`: whether accounts are combined and the shared layout, in a file and not the settings, because RuneLite can
+  switch profiles when an account logs in. `SettingsProfile` tells a switch apart from the user changing a setting. After one,
+  `AccountsDisplay.onProfileChanged` carries both over. Never act on `combineAccounts` or `showWindow` while it's switching.
 - `inventory/`, `skill/` and future displays: one package each. Read game state on the client thread, build an unchanging
   snapshot, and hand it to Swing with `invokeLater`. Swing components are touched only on the Swing thread.
 - `share/`: saves alerts to a file for other programs when "Share alerts" is on. Write only, never read. Its format is in the

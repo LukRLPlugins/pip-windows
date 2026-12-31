@@ -42,6 +42,7 @@ public interface PipWindowsConfig extends Config
 {
 	String GROUP = "pipwindows";
 	String SHOW_WINDOW = "showWindow";
+	String COMBINE_ACCOUNTS = "combineAccounts";
 
 	@ConfigItem(
 		keyName = SHOW_WINDOW,
@@ -102,10 +103,11 @@ public interface PipWindowsConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "combineAccounts",
+		keyName = COMBINE_ACCOUNTS,
 		name = "Combine accounts",
 		description = "Show the inventory and skilling of the accounts in all your clients in one window. Turn it on in each client."
-			+ " They share it through files in the plugin's folder, on this computer only",
+			+ " They share it through files in the plugin's folder, on this computer only.<br>It stays on or off when you switch"
+			+ " RuneLite profiles, and so does the window's layout",
 		position = 5
 	)
 	default boolean combineAccounts()

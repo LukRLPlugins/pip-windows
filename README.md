@@ -72,6 +72,8 @@ theirs. If it closes, another takes over with the same layout.
 - Each account has its own inventory and skill watch, with its character's name above. Move, resize and hide them like any
   other part. Accounts that leave come back to the same place.
 - You can hide or show the window from any of the clients.
+- Combining accounts, and how that window is arranged, stay the same when RuneLite switches profiles, such as when one is linked
+  to an account. Your other settings follow the profile, and the plugin has to be on in each profile you use.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
 - There's one chat, and you choose whose it shows: right-click it and pick an account, or click the name above it.
   The tabs then filter that account's chat. Until you choose, or while that account is logged out, it shows the account in
@@ -83,6 +85,8 @@ character's name, inventory and skill, and its chat only while it's shown. The w
 whose chat to show, how the window is arranged and whether it's hidden. The files are deleted when a client
 closes, and what a crash leaves behind is deleted the next time you combine accounts. Nothing you do in the window reaches
 the game.
+
+Whether accounts are combined and how the window is arranged are kept in `shared-window.json`, in the folder above that one.
 
 ## Sharing alerts with other programs
 Turn on "Share alerts" to save which characters are waiting for you to a file, so that something like a Stream Deck key can

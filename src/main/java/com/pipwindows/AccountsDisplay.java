@@ -34,6 +34,7 @@ import com.pipwindows.link.AccountSnapshot;
 import com.pipwindows.link.ChatPicture;
 import com.pipwindows.link.ChatRequest;
 import com.pipwindows.link.Items;
+import com.pipwindows.link.SharedSettings;
 import com.pipwindows.link.SharedWindow;
 import com.pipwindows.link.SkillStatus;
 import com.pipwindows.skill.OtherSkills;
@@ -44,6 +45,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.SwingUtilities;
@@ -55,9 +57,11 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ClientUI;
 
@@ -70,6 +74,7 @@ import net.runelite.client.ui.ClientUI;
 public class AccountsDisplay
 {
 	private static final int INVENTORY_SLOTS = 28;
+	private static final String FOLDER = "accounts";
 
 	@Inject
 	private Client client;
@@ -88,6 +93,15 @@ public class AccountsDisplay
 
 	@Inject
 	private PipWindowsConfig config;
+
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private SettingsProfile settingsProfile;
+
+	@Inject
+	private ScheduledExecutorService executor;
 
 	@Inject
 	private CharacterName characterName;
@@ -110,6 +124,7 @@ public class AccountsDisplay
 	@Inject
 	private ChatLender chatLender;
 
+	/** The plugin's own folder. */
 	private AccountLink.Folder folder;
 	/** Changed on the Swing thread only. */
 	private volatile AccountLink link;
@@ -119,11 +134,16 @@ public class AccountsDisplay
 
 	// Swing thread only
 	private boolean open;
+	private boolean loaded;
+	/** Whether the user wants accounts combined, whichever profile RuneLite is using. */
+	private boolean combining;
+	/** How the shared window was last arranged, or null. */
+	private SharedWindow arranged;
 
 	/**
 	 * Call after the window's own parts are added.
 	 *
-	 * @param folder where the clients share their accounts
+	 * @param folder the plugin's own folder
 	 */
 	public void startUp(AccountLink.Folder folder)
 	{
@@ -153,7 +173,62 @@ public class AccountsDisplay
 					to.publishChat(chat);
 				}
 			});
-			applyConfig();
+			executor.execute(this::load);
+		});
+	}
+
+	private void load()
+	{
+		SharedSettings saved = null;
+		try
+		{
+			saved = SharedSettings.load(gson, folder.get());
+		}
+		catch (IOException e)
+		{
+			log.debug("Couldn't read the shared window's settings", e);
+		}
+		SharedSettings found = saved;
+		SwingUtilities.invokeLater(() -> loaded(found));
+	}
+
+	private void loaded(SharedSettings saved)
+	{
+		if (!open)
+		{
+			return;
+		}
+		loaded = true;
+		if (saved != null)
+		{
+			combining = saved.isCombined();
+			arranged = saved.getWindow();
+			configManager.setConfiguration(PipWindowsConfig.GROUP, PipWindowsConfig.COMBINE_ACCOUNTS, combining);
+		}
+		if (arranged != null && combining)
+		{
+			window.follow(arranged);
+		}
+		else if (arranged != null)
+		{
+			window.remember(arranged);
+		}
+		applyConfig();
+	}
+
+	private void save()
+	{
+		SharedSettings settings = new SharedSettings(combining, arranged);
+		executor.execute(() ->
+		{
+			try
+			{
+				settings.save(gson, folder.get());
+			}
+			catch (IOException e)
+			{
+				log.debug("Couldn't save the shared window's settings", e);
+			}
 		});
 	}
 
@@ -164,6 +239,7 @@ public class AccountsDisplay
 		{
 			stop();
 			open = false;
+			loaded = false;
 		});
 	}
 
@@ -192,6 +268,23 @@ public class AccountsDisplay
 		{
 			SwingUtilities.invokeLater(this::applyConfig);
 		}
+	}
+
+	/** Comes after RuneLite has filled in the new profile's defaults, so that they don't look like the user's choices. */
+	@Subscribe(priority = -1)
+	public void onProfileChanged(ProfileChanged event)
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if (loaded)
+			{
+				configManager.setConfiguration(PipWindowsConfig.GROUP, PipWindowsConfig.COMBINE_ACCOUNTS, combining);
+				window.carryOver();
+			}
+			settingsProfile.settle();
+			window.applyConfig();
+			applyConfig();
+		});
 	}
 
 	/** The plugin isn't shut down when the client closes, and the shared files shouldn't be left behind. */
@@ -248,16 +341,21 @@ public class AccountsDisplay
 
 	private void applyConfig()
 	{
-		if (!open)
+		if (!open || !loaded)
 		{
 			return;
 		}
 		otherInventories.applyConfig();
-		if (config.combineAccounts() && link == null)
+		if (!settingsProfile.isSwitching() && combining != config.combineAccounts())
+		{
+			combining = config.combineAccounts();
+			save();
+		}
+		if (combining && link == null)
 		{
 			start();
 		}
-		else if (!config.combineAccounts() && link != null)
+		else if (!combining && link != null)
 		{
 			stop();
 		}
@@ -266,10 +364,18 @@ public class AccountsDisplay
 	private void start()
 	{
 		LinkListener listener = new LinkListener();
-		AccountLink started = new AccountLink(gson, folder, listener);
+		AccountLink started = new AccountLink(gson, () -> folder.get().joinSegment(FOLDER), listener);
 		listener.link = started;
 		link = started;
-		window.setCombined(true, started::publishWindow, started::askToShow);
+		window.setCombined(true, shared ->
+		{
+			started.publishWindow(shared);
+			if (!shared.equals(arranged))
+			{
+				arranged = shared;
+				save();
+			}
+		}, started::askToShow);
 		started.publishWindow(window.shared());
 		started.start();
 		// Makes the next game tick send everything
@@ -333,7 +439,12 @@ public class AccountsDisplay
 		@Override
 		public void onWindow(SharedWindow shared)
 		{
-			run(() -> window.follow(shared));
+			run(() ->
+			{
+				// The client with the window saves it
+				arranged = shared;
+				window.follow(shared);
+			});
 		}
 
 		@Override
