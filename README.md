@@ -65,7 +65,7 @@ The window is display-only: it never sends input to the game or changes which wi
 
 See [docs/plan.md](docs/plan.md) for details.
 
-## Several accounts (prototype)
+## Several accounts
 Turn on "Combine accounts" in each client. The first one you opened shows every account in its window, and the others hide
 theirs. If it closes, another takes over with the same layout.
 

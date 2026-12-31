@@ -2,10 +2,11 @@
 
 What changed in each version of Luk's Odd Pop-out Window, newest first.
 
-## Unreleased
+## 1.2.0
 **New**
 - **Combine accounts** shows the inventory and skilling of every client you have open in one window, with the chat of the
   account you choose. It's off until you turn it on in each client, and nothing leaves your computer.
+  It stays the same when RuneLite switches profiles.
 - **Share alerts** saves which characters are waiting for you to a file on your computer, for other programs to show. It's off
   until you turn it on.
 - Right-click a part to edit or hide it.
