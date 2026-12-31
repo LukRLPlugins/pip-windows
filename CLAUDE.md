@@ -8,9 +8,11 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 ## Identity (public)
 - Published under the pseudonym **Luk** (GitHub org **LukRLPlugins**). Never write the maintainer's real name or
   personal email anywhere: code, docs, commits, issues, PRs. Copyright lines: `Copyright (c) 2026, Luk`.
-- Before any `git push` or `gh` write, `gh api user --jq .login` must print `Luk-Plugins`. If not, stop and tell the
-  user; never switch accounts to fix it. `GH_CONFIG_DIR` is set in the gitignored `.claude/settings.local.json`.
+- Before any `git push` or `gh` command that writes, run `bash .claude/scripts/board.sh whoami`. If it doesn't print
+  `Luk-Plugins`, **stop and tell the user**; never log in or switch accounts to fix it. `GH_CONFIG_DIR` is set in the gitignored `.claude/settings.local.json`.
 - Never commit machine paths or usernames.
+- Stage files **by path** and check `git status` before committing; never `git add -A` blindly, since the user may drop raw
+  screenshots in the folder.
 
 ## Commands
 - `./gradlew build`: build and tests. `./gradlew run`: dev client, using the separate `pip-windows-dev` profile.
