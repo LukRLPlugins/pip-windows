@@ -27,6 +27,7 @@ package com.pipwindows.window;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.Cursor;
@@ -162,6 +163,14 @@ public class CanvasTest
 	{
 		canvas.clicked(new Point(20, 300));
 		assertEquals(new Point(20, 12), clicked);
+	}
+
+	@Test
+	public void findsThePartToOpenAMenuFor()
+	{
+		assertEquals(Part.INVENTORY, canvas.partAt(new Point(20, 20)));
+		assertEquals(Part.SKILL, canvas.partAt(new Point(20, 300)));
+		assertNull(canvas.partAt(new Point(160, 300)));
 	}
 
 	@Test

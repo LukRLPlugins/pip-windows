@@ -269,7 +269,7 @@ public class AccountsDisplay
 		AccountLink started = new AccountLink(gson, folder, listener);
 		listener.link = started;
 		link = started;
-		window.setCombined(true, started::publishWindow);
+		window.setCombined(true, started::publishWindow, started::askToShow);
 		started.publishWindow(window.shared());
 		started.start();
 		// Makes the next game tick send everything
@@ -287,7 +287,7 @@ public class AccountsDisplay
 			link = null;
 			chatLender.lend(ChatRequest.NONE);
 			show(new AccountLink.State(true, new ArrayList<>()));
-			window.setCombined(false, shared -> { });
+			window.setCombined(false, shared -> { }, shown -> { });
 		}
 	}
 
@@ -340,6 +340,12 @@ public class AccountsDisplay
 		public void onWatch(String skill)
 		{
 			run(() -> skillDisplay.choose(skill));
+		}
+
+		@Override
+		public void onShowAsked(boolean shown)
+		{
+			run(() -> window.setShown(shown));
 		}
 
 		@Override

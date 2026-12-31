@@ -63,6 +63,8 @@ public class AccountLinkTest
 		private volatile int timesShown;
 		private volatile SharedWindow window;
 		private volatile String watching;
+		private volatile Boolean shown;
+		private volatile int timesAsked;
 		private volatile ChatRequest asked = ChatRequest.NONE;
 		private volatile String chat = "";
 
@@ -91,6 +93,13 @@ public class AccountLinkTest
 				public void onWatch(String skill)
 				{
 					watching = skill;
+				}
+
+				@Override
+				public void onShowAsked(boolean asked)
+				{
+					shown = asked;
+					timesAsked++;
 				}
 
 				@Override
@@ -361,8 +370,8 @@ public class AccountLinkTest
 	@Test
 	public void theArrangementReachesEveryoneAndSurvives() throws InterruptedException
 	{
-		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null);
-		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B");
+		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null, false);
+		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B", true);
 		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
 		first.link.publishWindow(arranged);
@@ -389,6 +398,26 @@ public class AccountLinkTest
 		first.link.watch("C", "FISHING");
 		await("asked", () -> "FISHING".equals(third.watching));
 		assertEquals(null, second.watching);
+	}
+
+	@Test
+	public void hidingTheWindowFromAnotherClientAsksTheOneThatHasIt() throws InterruptedException
+	{
+		Peer first = open("A");
+		await("first shows", () -> first.state.isShowing());
+		Peer second = open("B");
+		Peer third = open("C");
+		await("others arrive", () -> "B,C".equals(first.others()));
+		second.link.askToShow(false);
+		await("asked to hide", () -> Boolean.FALSE.equals(first.shown));
+		third.link.askToShow(true);
+		await("asked to show by another", () -> Boolean.TRUE.equals(first.shown));
+		assertEquals("each only once", 2, first.timesAsked);
+		assertEquals(null, second.shown);
+
+		first.link.stop();
+		await("one takes over with the other", () -> second.state.getOthers().size() + third.state.getOthers().size() == 1);
+		assertEquals("what was asked before isn't asked again", 0, second.timesAsked + third.timesAsked);
 	}
 
 	private static ChatPicture chat(String tab)
@@ -488,7 +517,7 @@ public class AccountLinkTest
 		assertUnreadable(new ChatPicture(300, 104, "?", "ALL", true, false, false));
 		assertFalse(new ChatRequest(-1, 104, null).isValid());
 		assertFalse(new ChatRequest(300, 5000, null).isValid());
-		assertFalse(new SharedWindow("", null, null, 1, "A;B").isValid());
+		assertFalse(new SharedWindow("", null, null, 1, "A;B", false).isValid());
 	}
 
 	@Test

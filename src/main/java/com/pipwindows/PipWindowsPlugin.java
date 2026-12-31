@@ -33,6 +33,7 @@ import com.pipwindows.share.AlertSharer;
 import com.pipwindows.skill.SkillDisplay;
 import com.pipwindows.window.CanvasWindow;
 import com.pipwindows.window.GameSkin;
+import com.pipwindows.window.WindowSwitch;
 import javax.inject.Inject;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -58,6 +59,9 @@ public class PipWindowsPlugin extends Plugin
 
 	@Inject
 	private CanvasWindow window;
+
+	@Inject
+	private WindowSwitch windowSwitch;
 
 	@Inject
 	private InventoryDisplay inventoryDisplay;
@@ -94,11 +98,13 @@ public class PipWindowsPlugin extends Plugin
 		accountsDisplay.startUp(() -> getPluginDirectory().joinSegment("accounts"));
 		eventBus.register(accountsDisplay);
 		alertSharer.startUp(this::getPluginDirectory);
+		windowSwitch.startUp();
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		windowSwitch.shutDown();
 		alertSharer.shutDown();
 		eventBus.unregister(inventoryDisplay);
 		inventoryDisplay.shutDown();

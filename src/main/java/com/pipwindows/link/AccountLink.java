@@ -106,6 +106,9 @@ public final class AccountLink
 		/** The user picked a skill for this account in the shared window. */
 		void onWatch(String skill);
 
+		/** The user showed or hid the window from another client, for the client that has it. */
+		void onShowAsked(boolean shown);
+
 		/** The client that shows the window wants this account's chat, or has stopped wanting it. */
 		void onChatAsked(ChatRequest request);
 
@@ -121,6 +124,8 @@ public final class AccountLink
 		AccountSnapshot account;
 		/** Goes up when there's a new picture in the chat file. 0 when there's none. */
 		long chat;
+		/** The last time the user showed or hid the window from this client, or null. */
+		ShowOrder show;
 	}
 
 	/** What the client that shows the window saves. */
@@ -152,6 +157,13 @@ public final class AccountLink
 		String skill;
 	}
 
+	@Value
+	private static class ShowOrder
+	{
+		long number;
+		boolean shown;
+	}
+
 	/** Another client, as the one with the window last read it. */
 	private static final class Other
 	{
@@ -159,6 +171,7 @@ public final class AccountLink
 		private long readAt;
 		private long chat;
 		private long chatRead;
+		private ShowOrder show;
 	}
 
 	private final Gson gson;
@@ -177,6 +190,8 @@ public final class AccountLink
 	private long polledAt = System.nanoTime();
 	private long savedAt;
 	private boolean unsaved;
+	/** How many numbers have been given out. */
+	private long orders;
 	private AccountSnapshot own;
 	private SharedWindow window;
 	/** Until another client turns out to have the window. */
@@ -193,12 +208,12 @@ public final class AccountLink
 	private long chatPictures;
 	/** 0 when there's no picture in the chat file. */
 	private long chatSaved;
+	private ShowOrder showOrder;
 
 	// While this one has it
 	private boolean hosting;
 	private final Map<String, Other> others = new TreeMap<>();
 	private final Map<String, WatchOrder> watch = new HashMap<>();
-	private long orders;
 	private String chatAccount = "";
 	private ChatRequest chatRequest = ChatRequest.NONE;
 	private ChatOrder chatOrder;
@@ -295,6 +310,19 @@ public final class AccountLink
 		}));
 	}
 
+	/** Asks the client that has the window to show or hide it. */
+	public void askToShow(boolean shown)
+	{
+		run(() ->
+		{
+			if (joined)
+			{
+				showOrder = new ShowOrder(++orders, shown);
+				unsaved = true;
+			}
+		});
+	}
+
 	/** Runs something that may need saving afterwards. */
 	private void run(Runnable task)
 	{
@@ -363,6 +391,7 @@ public final class AccountLink
 		showing = true;
 		host = randomId();
 		unsaved = true;
+		showOrder = null;
 		stopChat();
 		delete(accountFile);
 	}
@@ -414,7 +443,19 @@ public final class AccountLink
 			{
 				return;
 			}
-			Other other = others.computeIfAbsent(client, key -> new Other());
+			Other other = others.get(client);
+			if (other == null)
+			{
+				other = new Other();
+				// What was asked before this client had the window has been done
+				other.show = report.getShow();
+				others.put(client, other);
+			}
+			if (report.getShow() != null && !report.getShow().equals(other.show))
+			{
+				other.show = report.getShow();
+				listener.onShowAsked(other.show.isShown());
+			}
 			other.account = report.getAccount();
 			other.chat = report.getChat();
 			other.readAt = now;
@@ -607,7 +648,7 @@ public final class AccountLink
 				}
 				else
 				{
-					files.write(accountFile, gson.toJson(new Report(own, chatSaved)));
+					files.write(accountFile, gson.toJson(new Report(own, chatSaved, showOrder)));
 				}
 				unsaved = false;
 				savedAt = now;

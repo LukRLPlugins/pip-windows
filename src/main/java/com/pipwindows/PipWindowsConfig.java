@@ -32,6 +32,7 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.config.Notification;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
@@ -40,12 +41,36 @@ import net.runelite.client.config.Units;
 public interface PipWindowsConfig extends Config
 {
 	String GROUP = "pipwindows";
+	String SHOW_WINDOW = "showWindow";
+
+	@ConfigItem(
+		keyName = SHOW_WINDOW,
+		name = "Show window",
+		description = "Show or hide the whole window. You can also use the button in RuneLite's title bar, the hotkey, or the"
+			+ " window's own menu",
+		position = 0
+	)
+	default boolean showWindow()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showHotkey",
+		name = "Show/hide hotkey",
+		description = "Shows or hides the whole window. It works while RuneLite is the focused window",
+		position = 1
+	)
+	default Keybind showHotkey()
+	{
+		return Keybind.NOT_SET;
+	}
 
 	@ConfigItem(
 		keyName = "showCharacterName",
 		name = "Show character name",
 		description = "Show which character the window belongs to, for when you have several clients open",
-		position = 0
+		position = 2
 	)
 	default boolean showCharacterName()
 	{
@@ -54,9 +79,9 @@ public interface PipWindowsConfig extends Config
 
 	@ConfigItem(
 		keyName = "showWhen",
-		name = "Show",
+		name = "When to show",
 		description = "Show the window all the time, or only while RuneLite isn't the focused window",
-		position = 1
+		position = 3
 	)
 	default ShowWhen showWhen()
 	{
@@ -69,7 +94,7 @@ public interface PipWindowsConfig extends Config
 		keyName = "opacity",
 		name = "Opacity",
 		description = "How solid the window is",
-		position = 2
+		position = 4
 	)
 	default int opacity()
 	{
@@ -81,7 +106,7 @@ public interface PipWindowsConfig extends Config
 		name = "Combine accounts",
 		description = "Show the inventory and skilling of the accounts in all your clients in one window. Turn it on in each client."
 			+ " They share it through files in the plugin's folder, on this computer only",
-		position = 3
+		position = 5
 	)
 	default boolean combineAccounts()
 	{
@@ -93,7 +118,7 @@ public interface PipWindowsConfig extends Config
 		name = "Share alerts",
 		description = "Save which characters are waiting for you to a file in the plugin's folder on this computer, so that other"
 			+ " programs can show it, such as a Stream Deck key",
-		position = 4
+		position = 6
 	)
 	default boolean shareAlerts()
 	{
@@ -102,24 +127,24 @@ public interface PipWindowsConfig extends Config
 
 	@ConfigSection(
 		name = "Inventory",
-		description = "Show or hide it from the menu in the window's title bar",
-		position = 4
+		description = "Right-click it to hide it, and use the window's menu to show it again",
+		position = 7
 	)
 	String INVENTORY = "inventory";
 
 	@ConfigSection(
 		name = "Skill watch",
 		description = "Tells you when you stop training. Click the skill's name to pick a skill or auto-detect it."
-			+ "<br>Show or hide it from the menu in the window's title bar",
-		position = 5
+			+ "<br>Right-click it to hide it, and use the window's menu to show it again",
+		position = 8
 	)
 	String SKILL = "skill";
 
 	@ConfigSection(
 		name = "Chat",
-		description = "Show or hide it from the menu in the window's title bar. Click a tab to filter it."
+		description = "Right-click it to hide it, and use the window's menu to show it again. Click a tab to filter it."
 			+ "<br>The window stays on top of other programs, so take care with private messages when sharing your screen",
-		position = 6
+		position = 9
 	)
 	String CHAT = "chat";
 

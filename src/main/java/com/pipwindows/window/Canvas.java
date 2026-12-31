@@ -373,7 +373,8 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			(int) Math.round(bounds.width * scale), (int) Math.round(bounds.height * scale));
 	}
 
-	private Part partAt(Point at)
+	/** The part at a point, or null. */
+	Part partAt(Point at)
 	{
 		if (dragged != null)
 		{
@@ -608,7 +609,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			if (items.keySet().stream().noneMatch(layout::isShown))
 			{
 				GameSkin.drawText(g, "Nothing is shown.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 16);
-				GameSkin.drawText(g, "Use the menu above.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 32);
+				GameSkin.drawText(g, "Right-click to add.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 32);
 			}
 		}
 		finally

@@ -64,6 +64,7 @@ public class PipWindow
 	private Point placedAt;
 	private boolean movedByContent;
 	private Consumer<Point> onClicked = at -> { };
+	private Consumer<Point> onRightClicked = at -> { };
 	private DragHandler dragHandler;
 
 	/** Lets the content handle some drags itself, given in window coordinates. */
@@ -131,6 +132,12 @@ public class PipWindow
 	public void setOnClicked(Consumer<Point> onClicked)
 	{
 		this.onClicked = onClicked;
+	}
+
+	/** Like {@link #setOnClicked}, for the right button. */
+	void setOnRightClicked(Consumer<Point> onRightClicked)
+	{
+		this.onRightClicked = onRightClicked;
 	}
 
 	void setDragHandler(DragHandler dragHandler)
@@ -292,6 +299,14 @@ public class PipWindow
 		@Override
 		public void mouseReleased(MouseEvent e)
 		{
+			if (SwingUtilities.isRightMouseButton(e))
+			{
+				if (pressedAt == null && e.getComponent().contains(e.getPoint()))
+				{
+					onRightClicked.accept(e.getPoint());
+				}
+				return;
+			}
 			if (handledByContent && SwingUtilities.isLeftMouseButton(e))
 			{
 				handledByContent = false;

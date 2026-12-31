@@ -40,6 +40,8 @@ public class SharedWindow
 	double scale;
 	/** The character whose chat it shows, or null for whichever client has the window. */
 	String chat;
+	/** Whether the user has hidden it. */
+	boolean hidden;
 
 	boolean isValid()
 	{

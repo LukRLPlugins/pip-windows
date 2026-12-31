@@ -106,6 +106,11 @@ public class CanvasWindow
 	/** The name that this client's own parts have in the shared layout. */
 	private String ownName = "";
 	private Consumer<SharedWindow> onSharedChanged = shared -> { };
+	private Consumer<Boolean> onShowAsked = shown -> { };
+	/** Whether the user has hidden the whole window. */
+	private boolean hidden;
+	/** Whether the client that shows the window last said it was hidden. */
+	private boolean followedHidden;
 	/** The character whose chat the user picked for the shared window, or null for this client's own. */
 	private String chatAccount;
 	private Runnable onChatChanged = () -> { };
@@ -119,6 +124,8 @@ public class CanvasWindow
 	private PipWindow window;
 	private Timer visibilityTimer;
 	private DropDown dropDown;
+	/** Where the window's menu was opened, for the lists that follow it. */
+	private Rectangle menuPlace;
 
 	/** Opens the window. Call from any thread, before the parts are added. */
 	public void startUp()
@@ -131,6 +138,7 @@ public class CanvasWindow
 			window = new PipWindow(frame, frame.baseSize(), saved(LOCATION, Point.class), savedScale(),
 				this::saveBounds);
 			window.setOnClicked(this::clicked);
+			window.setOnRightClicked(this::rightClicked);
 			window.setDragHandler(new CanvasDragHandler());
 			restoreLayout();
 			applyConfig();
@@ -240,9 +248,11 @@ public class CanvasWindow
 	 * Sets whether the window is shared by the accounts in every client.
 	 *
 	 * @param onSharedChanged called when the user rearranges it
+	 * @param onShowAsked called when the user shows or hides it here while another client has it
 	 */
-	public void setCombined(boolean combined, Consumer<SharedWindow> onSharedChanged)
+	public void setCombined(boolean combined, Consumer<SharedWindow> onSharedChanged, Consumer<Boolean> onShowAsked)
 	{
+		this.onShowAsked = onShowAsked;
 		this.onSharedChanged = onSharedChanged;
 		if (this.combined != combined)
 		{
@@ -250,6 +260,19 @@ public class CanvasWindow
 			ownName = characterName.get();
 			restore();
 		}
+	}
+
+	/** Shows or hides the whole window, and remembers it. Call from any thread. */
+	public void setShown(boolean shown)
+	{
+		// The rest happens when the setting changes, since the user can also change it in RuneLite's settings
+		configManager.setConfiguration(PipWindowsConfig.GROUP, PipWindowsConfig.SHOW_WINDOW, shown);
+	}
+
+	/** Shows the window if it's hidden, and hides it otherwise. Call from any thread. */
+	public void toggleShown()
+	{
+		setShown(!config.showWindow());
 	}
 
 	/** Sets what to call when the chat is shown, hidden or comes from another account. It may be called for less. */
@@ -268,7 +291,7 @@ public class CanvasWindow
 	/**
 	 * Lets the user pick whose chat to show, if there's a choice.
 	 *
-	 * @param underMenu whether to open the list under the menu button, rather than under the chat's name
+	 * @param underMenu whether to open the list where the menu was, rather than under the chat's name
 	 */
 	public void openChatList(boolean underMenu)
 	{
@@ -286,7 +309,7 @@ public class CanvasWindow
 		IntConsumer onPicked = picked -> pickChat(accounts.get(picked));
 		if (underMenu)
 		{
-			openTitleList(accounts, canvas.currentLayout().isShown(Part.CHAT) ? selected : -1, onPicked);
+			openMenuList(accounts, canvas.currentLayout().isShown(Part.CHAT) ? selected : -1, onPicked);
 		}
 		else
 		{
@@ -327,6 +350,8 @@ public class CanvasWindow
 			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, new Point(shared.getX(), shared.getY()));
 		}
 		saveChatAccount(shared.getChat());
+		followedHidden = shared.isHidden();
+		setShown(!followedHidden);
 		if (combined)
 		{
 			restore();
@@ -338,7 +363,7 @@ public class CanvasWindow
 	{
 		Point location = savedLocation();
 		return new SharedWindow(canvas.currentLayout().save(ownName), location == null ? null : location.x,
-			location == null ? null : location.y, window.scale(), chatAccount);
+			location == null ? null : location.y, window.scale(), chatAccount, hidden);
 	}
 
 	private void restore()
@@ -432,7 +457,30 @@ public class CanvasWindow
 		if (window != null)
 		{
 			window.setOpacity(config.opacity());
+			if (hidden == config.showWindow())
+			{
+				hiddenChanged(!hidden);
+			}
 			update();
+		}
+	}
+
+	private void hiddenChanged(boolean hidden)
+	{
+		this.hidden = hidden;
+		closeDropDown();
+		if (canvas.isEditing())
+		{
+			edit(false);
+		}
+		publishShownParts();
+		if (combined && !shownElsewhere)
+		{
+			onSharedChanged.accept(shared());
+		}
+		else if (combined && hidden != followedHidden)
+		{
+			onShowAsked.accept(!hidden);
 		}
 	}
 
@@ -462,7 +510,8 @@ public class CanvasWindow
 			}
 		});
 		// Editing is easier with the game in view, so that keeps the window up
-		boolean visible = wanted && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
+		// Hiding it leaves alerts running, for notifications and other programs
+		boolean visible = wanted && !hidden && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
 		if (dropDown != null && (!visible || dropDown.isPointerGone()))
 		{
 			closeDropDown();
@@ -502,91 +551,97 @@ public class CanvasWindow
 		}
 	}
 
+	private void rightClicked(Point at)
+	{
+		flashers.values().forEach(Flasher::stop);
+		closeDropDown();
+		Point inCanvas = SwingUtilities.convertPoint(frame, at, canvas);
+		Part part = canvas.contains(inCanvas) ? canvas.partAt(inCanvas) : null;
+		Point corner = frame.getLocationOnScreen();
+		menuPlace = new Rectangle(corner.x + at.x, corner.y + at.y, 0, 0);
+		if (part == null)
+		{
+			openWindowMenu();
+		}
+		else
+		{
+			openPartMenu(part);
+		}
+	}
+
+	/** Opens the window's menu under its button. */
 	private void openMenu()
 	{
-		List<String> rows = new ArrayList<>();
-		rows.add("Edit");
-		rows.add("Text size");
-		List<Part> parts = new ArrayList<>(Part.OWN);
-		parts.forEach(part -> rows.add(showOrHide(part)));
-		List<String> others = new ArrayList<>(canvas.otherAccounts());
-		others.forEach(account -> rows.add(account + "..."));
-		int chatRow = others.isEmpty() ? -1 : rows.size();
-		if (chatRow >= 0)
-		{
-			rows.add("Chat from...");
-		}
-		rows.add("Reset to default");
+		menuPlace = new Rectangle(frame.getLocationOnScreen(), frame.titleSize());
+		int listWidth = (int) Math.round(DropDown.width() * window.scale());
+		menuPlace.x += menuPlace.width - listWidth;
+		openWindowMenu();
+	}
 
-		openTitleList(rows, -1, picked ->
+	/** What can be done with the part that was right-clicked. */
+	private void openPartMenu(Part part)
+	{
+		Menu menu = new Menu();
+		menu.add(canvas.isEditing() ? "Done editing" : "Edit", () -> edit(!canvas.isEditing()));
+		menu.add("Hide " + part.toString().toLowerCase(), () -> setShown(part, false));
+		menu.open();
+	}
+
+	/** What can be done with the whole window. */
+	private void openWindowMenu()
+	{
+		Menu menu = new Menu();
+		menu.add(canvas.isEditing() ? "Done editing" : "Edit", () -> edit(!canvas.isEditing()));
+		if (!hiddenParts().isEmpty())
 		{
-			int part = picked - 2;
-			int other = part - parts.size();
-			if (picked == 0)
-			{
-				edit(true);
-			}
-			else if (picked == 1)
-			{
-				openTitleList(TEXT_SIZES, TEXT_SCALES.indexOf(window.scale()),
-					size -> window.setScale(TEXT_SCALES.get(size)));
-			}
-			else if (part < parts.size())
-			{
-				toggle(parts.get(part));
-			}
-			else if (other < others.size())
-			{
-				openAccountMenu(others.get(other));
-			}
-			else if (picked == chatRow)
-			{
-				openChatList(true);
-			}
-			else
-			{
-				// It can't be undone, so make sure
-				openTitleList(Arrays.asList("Reset everything", "Cancel"), -1, answer ->
-				{
-					if (answer == 0)
-					{
-						reset();
-					}
-				});
-			}
+			menu.add("Show hidden...", this::openHiddenParts);
+		}
+		menu.add("Text size...", () -> openMenuList(TEXT_SIZES, TEXT_SCALES.indexOf(window.scale()),
+			size -> window.setScale(TEXT_SCALES.get(size))));
+		if (!canvas.otherAccounts().isEmpty())
+		{
+			menu.add("Chat from...", () -> openChatList(true));
+		}
+		menu.add("Hide window", () -> setShown(false));
+		// It can't be undone, so make sure
+		menu.add("Reset to default...", () ->
+		{
+			Menu sure = new Menu();
+			sure.add("Reset everything", this::reset);
+			sure.add("Cancel", () -> { });
+			sure.open();
 		});
+		menu.open();
 	}
 
-	/** Lists the parts of an account in another client. */
-	private void openAccountMenu(String account)
+	private void openHiddenParts()
 	{
-		List<Part> parts = new ArrayList<>();
-		List<String> rows = new ArrayList<>();
-		for (Part part : canvas.parts())
-		{
-			if (part.getAccount().equals(account))
-			{
-				parts.add(part);
-				rows.add(showOrHide(part));
-			}
-		}
-		// It may have gone while the menu was open
-		if (!parts.isEmpty())
-		{
-			openTitleList(rows, -1, picked -> toggle(parts.get(picked)));
-		}
+		Menu menu = new Menu();
+		hiddenParts().forEach(part -> menu.add(nameOf(part), () -> setShown(part, true)));
+		menu.open();
 	}
 
-	private String showOrHide(Part part)
+	private List<Part> hiddenParts()
 	{
-		return (canvas.currentLayout().isShown(part) ? "Hide " : "Show ") + part.toString().toLowerCase();
+		List<Part> hidden = new ArrayList<>(canvas.parts());
+		hidden.removeIf(canvas.currentLayout()::isShown);
+		return hidden;
 	}
 
-	private void toggle(Part part)
+	/** A part's name in a list, with whose it is if there are several. */
+	private String nameOf(Part part)
 	{
+		String account = part.isOwn() ? ownName : part.getAccount();
+		return canvas.otherAccounts().isEmpty() || account.isEmpty() || part.equals(Part.CHAT) ? part.toString()
+			: account + ": " + part.toString().toLowerCase();
+	}
+
+	private void setShown(Part part, boolean shown)
+	{
+		// Its account may have gone while the menu was open
 		if (canvas.parts().contains(part))
 		{
-			canvas.setShown(part, !canvas.currentLayout().isShown(part));
+			canvas.setShown(part, shown);
 			layoutChanged();
 		}
 	}
@@ -605,13 +660,10 @@ public class CanvasWindow
 		window.reset();
 	}
 
-	/** Opens a list under the menu button. */
-	private void openTitleList(List<String> rows, int selected, IntConsumer onPicked)
+	/** Opens a list where the menu is or was. */
+	private void openMenuList(List<String> rows, int selected, IntConsumer onPicked)
 	{
-		Rectangle title = new Rectangle(frame.getLocationOnScreen(), frame.titleSize());
-		int listWidth = (int) Math.round(DropDown.width() * window.scale());
-		title.x = title.x + title.width - listWidth;
-		openDropDown(title, window.scale(), rows, selected, onPicked);
+		openDropDown(menuPlace, window.scale(), rows, selected, onPicked);
 	}
 
 	private void edit(boolean editing)
@@ -698,6 +750,11 @@ public class CanvasWindow
 		Set<Part> shown = new TreeSet<>(canvas.parts());
 		shown.addAll(Part.OWN);
 		shown.removeIf(part -> !canvas.currentLayout().isShown(part));
+		if (hidden)
+		{
+			// It isn't drawn or shared while nobody can see it. The others still need to notice when to alert
+			shown.remove(Part.CHAT);
+		}
 		shownParts = shown;
 		canvas.setChatFrom(chatFrom());
 		onChatChanged.run();
@@ -746,6 +803,24 @@ public class CanvasWindow
 		Double shared = combined ? saved(COMBINED_SCALE, Double.class) : null;
 		Double scale = shared != null ? shared : saved(SCALE, Double.class);
 		return scale == null ? 1 : scale;
+	}
+
+	/** Rows and what each one does. */
+	private class Menu
+	{
+		private final List<String> rows = new ArrayList<>();
+		private final List<Runnable> actions = new ArrayList<>();
+
+		private void add(String row, Runnable action)
+		{
+			rows.add(row);
+			actions.add(action);
+		}
+
+		private void open()
+		{
+			openMenuList(rows, -1, picked -> actions.get(picked).run());
+		}
 	}
 
 	/** Passes drags to the canvas in its own coordinates. */
