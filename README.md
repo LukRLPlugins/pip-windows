@@ -30,8 +30,6 @@ These show three accounts in one window, which is [optional](#several-accounts).
 - **Right-click a part** to edit or hide it without looking for a button.
 - **Roll up:** click the button at the right of the title bar to leave only the title bar, and again to get the rest back. The
   title bar still turns red for alerts.
-
-  <img src="docs/images/rolled-up.png" alt="The window rolled up to a red title bar, on top of a text editor" width="600">
 - **Hide the whole window:** right-click its title and pick "Hide window". The button in RuneLite's title bar hides it too, and
   brings it back, or set a "Show/hide hotkey", which works while RuneLite is focused. You still get RuneLite's notifications.
 - **Reset:** in Edit mode, puts the parts, their sizes, the text size and the window's position back to how they started. It
@@ -41,6 +39,19 @@ These show three accounts in one window, which is [optional](#several-accounts).
 - It can stay up all the time, or appear only while RuneLite isn't the focused window.
 - Your character's name is at the top, so you can tell windows apart with several clients open. Turn it off with "Show
   character name".
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/on-top.png" alt="The whole window in Edit mode, on top of a text editor" width="400"><br>
+      <sub>On top of another program, in Edit mode</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/rolled-up.png" alt="The window rolled up to a red title bar, on top of a text editor" width="400"><br>
+      <sub>Rolled up, with the title bar red for an alert</sub>
+    </td>
+  </tr>
+</table>
 
 ## Inventory
 - Shows every item, or just the number of used slots. The number of items in a row changes to fit the space.
