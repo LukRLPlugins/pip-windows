@@ -41,7 +41,7 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 
 /**
- * Surrounds its content with the game's interface background and border, and optionally a title and menu button.
+ * Surrounds its content with the game's interface background and border, and optionally a title and its buttons.
  * Everything is painted at a fixed base size and scaled to fit the window.
  */
 class GameFrame extends JComponent
@@ -49,8 +49,7 @@ class GameFrame extends JComponent
 	static final int BORDER = 6;
 	static final int TITLE_HEIGHT = 20;
 	private static final int TITLE_MARGIN = 4;
-	private static final int MENU_WIDTH = 32;
-	private static final String DONE = "Done";
+	private static final int BUTTON_WIDTH = 32;
 	// The game's red background alone is too dull to catch the eye
 	private static final Color ALERT_TINT = new Color(255, 0, 0, 110);
 
@@ -58,7 +57,8 @@ class GameFrame extends JComponent
 	private final GameSkin skin;
 	private Dimension contentSize;
 	private boolean titled = true;
-	private boolean menuShown;
+	private boolean buttonsShown;
+	private boolean rolledUp;
 	private boolean editing;
 	private String title = "";
 	private boolean highlighted;
@@ -86,13 +86,20 @@ class GameFrame extends JComponent
 		return new Dimension(contentSize.width + BORDER * 2, contentSize.height + BORDER * 2 + titleHeight());
 	}
 
-	void setMenuShown(boolean menuShown)
+	void setButtonsShown(boolean buttonsShown)
 	{
-		this.menuShown = menuShown;
+		this.buttonsShown = buttonsShown;
 		repaint();
 	}
 
-	/** @param editing whether the menu button should be a "Done" button */
+	/** Sets whether only the title is left, which changes the buttons. */
+	void setRolledUp(boolean rolledUp)
+	{
+		this.rolledUp = rolledUp;
+		repaint();
+	}
+
+	/** @param editing whether the "Edit" button should be a "Done" button */
 	void setTitle(String title, boolean editing)
 	{
 		if (!this.title.equals(title) || this.editing != editing)
@@ -109,10 +116,19 @@ class GameFrame extends JComponent
 		return new Dimension(getWidth(), (int) Math.round((BORDER + titleHeight()) * getHeight() / (double) baseSize().height));
 	}
 
-	boolean isOnMenu(Point at)
+	boolean isOnEdit(Point at)
 	{
-		double scale = getWidth() / (double) baseSize().width;
-		return menuShown && at.y < titleSize().height && at.x >= getWidth() - (BORDER + MENU_WIDTH) * scale;
+		return buttonsShown && !rolledUp && at.y < titleSize().height && at.x < buttonWidth();
+	}
+
+	boolean isOnRollUp(Point at)
+	{
+		return buttonsShown && at.y < titleSize().height && at.x >= getWidth() - buttonWidth();
+	}
+
+	private double buttonWidth()
+	{
+		return (BORDER + BUTTON_WIDTH) * getWidth() / (double) baseSize().width;
 	}
 
 	/** Turns the title bar red. The parts paint their own alert backgrounds. */
@@ -175,9 +191,9 @@ class GameFrame extends JComponent
 			{
 				paintTitle(g, base);
 			}
-			if (menuShown)
+			if (buttonsShown)
 			{
-				paintMenu(g, base);
+				paintButtons(g, base);
 			}
 		}
 		finally
@@ -226,31 +242,37 @@ class GameFrame extends JComponent
 			bottom ? base.height - corner.getHeight() : 0, null);
 	}
 
-	private void paintMenu(Graphics2D g, Dimension base)
+	private void paintButtons(Graphics2D g, Dimension base)
 	{
-		if (editing)
+		if (!rolledUp)
 		{
 			Font font = FontManager.getRunescapeSmallFont();
 			FontMetrics metrics = g.getFontMetrics(font);
-			GameSkin.drawText(g, DONE, font, GameSkin.GREEN, base.width - BORDER - TITLE_MARGIN - metrics.stringWidth(DONE),
-				BORDER + (TITLE_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
-			return;
+			GameSkin.drawText(g, editing ? "Done" : "Edit", font, editing ? GameSkin.GREEN : GameSkin.ORANGE,
+				BORDER + TITLE_MARGIN, BORDER + (TITLE_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
 		}
-		for (int line = 0; line < 3; line++)
+		// A line to roll it up, and a box to roll it down
+		int x = base.width - BORDER - TITLE_MARGIN - 11;
+		int y = BORDER + 4;
+		for (int shadow = 1; shadow >= 0; shadow--)
 		{
-			int x = base.width - BORDER - TITLE_MARGIN - 11;
-			int y = BORDER + 4 + line * 4;
-			g.setColor(Color.BLACK);
-			g.fillRect(x + 1, y + 1, 10, 2);
-			g.setColor(GameSkin.ORANGE);
-			g.fillRect(x, y, 10, 2);
+			g.setColor(shadow == 1 ? Color.BLACK : GameSkin.ORANGE);
+			if (rolledUp)
+			{
+				g.drawRect(x + shadow, y + shadow, 9, 8);
+				g.fillRect(x + shadow, y + shadow, 10, 2);
+			}
+			else
+			{
+				g.fillRect(x + shadow, y + 7 + shadow, 10, 2);
+			}
 		}
 	}
 
 	private void paintTitle(Graphics2D g, Dimension base)
 	{
 		Font font = FontManager.getRunescapeBoldFont();
-		if (g.getFontMetrics(font).stringWidth(title) > contentSize.width - (menuShown ? MENU_WIDTH : TITLE_MARGIN) * 2)
+		if (g.getFontMetrics(font).stringWidth(title) > contentSize.width - (buttonsShown ? BUTTON_WIDTH : TITLE_MARGIN) * 2)
 		{
 			font = FontManager.getRunescapeSmallFont();
 		}

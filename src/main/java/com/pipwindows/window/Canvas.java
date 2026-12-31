@@ -33,6 +33,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -60,6 +62,26 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	private static final int EDGE_WIDTH = 2;
 	private static final int NAME_HEIGHT = 16;
 	private static final Color SHADE = new Color(0, 0, 0, 110);
+	private static final int CROSS = 12;
+	private static final int CROSS_MARGIN = 4;
+	private static final int BUTTON_HEIGHT = 18;
+	private static final int BUTTON_PADDING = 6;
+	private static final int BUTTON_GAP = 4;
+
+	/** A button under the parts, in edit mode. */
+	private static final class Button
+	{
+		private final String label;
+		private final Runnable onClicked;
+		/** Below what's visible, unscaled. */
+		private final Rectangle bounds = new Rectangle();
+
+		private Button(String label, Runnable onClicked)
+		{
+			this.label = label;
+			this.onClicked = onClicked;
+		}
+	}
 
 	private static final class Item
 	{
@@ -104,6 +126,10 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	/** The edge under the pointer or being dragged, or null. */
 	private EdgeDrag edge;
 	private boolean resizing;
+
+	private Consumer<Part> onHidden = part -> { };
+	private final List<Button> buttons = new ArrayList<>();
+	private int trayHeight;
 
 	/**
 	 * @param onResizing called as the user drags an edge, when the window should follow
@@ -279,6 +305,33 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		refresh();
 	}
 
+	/** Sets what to call when the user clicks a part's cross. */
+	void setOnHidden(Consumer<Part> onHidden)
+	{
+		this.onHidden = onHidden;
+	}
+
+	/** Takes all the buttons out from under the parts, to add them again. */
+	void clearButtons()
+	{
+		buttons.clear();
+		refresh();
+	}
+
+	/** Adds a button under the parts, for edit mode. */
+	void addButton(String label, Runnable onClicked)
+	{
+		buttons.add(new Button(label, onClicked));
+		refresh();
+	}
+
+	/** Where a button is, in the canvas's coordinates. */
+	Rectangle buttonBounds(String label)
+	{
+		return buttons.stream().filter(button -> button.label.equals(label)).findFirst()
+			.map(button -> scaled(button.bounds)).orElseGet(Rectangle::new);
+	}
+
 	boolean isEditing()
 	{
 		return editing;
@@ -306,8 +359,22 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	/** Passes a click to the part it's on, in that part's own coordinates. */
 	void clicked(Point at)
 	{
+		if (editing)
+		{
+			Part crossed = crossAt(at);
+			Button button = buttonAt(at);
+			if (crossed != null)
+			{
+				onHidden.accept(crossed);
+			}
+			else if (button != null)
+			{
+				button.onClicked.run();
+			}
+			return;
+		}
 		Part part = partAt(at);
-		if (part != null && !editing)
+		if (part != null)
 		{
 			Point corner = items.get(part).content.getLocation();
 			items.get(part).onClicked.accept(new Point(at.x - corner.x, at.y - corner.y));
@@ -355,9 +422,54 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		}
 		origin = all.getLocation();
 		int margin = editing ? EDIT_MARGIN : 0;
-		baseSize = new Dimension(Math.max(MIN_WIDTH, all.width + margin), all.height + margin);
+		int width = Math.max(MIN_WIDTH, all.width + margin);
+		trayHeight = editing ? placeButtons(width, all.height + margin) : 0;
+		baseSize = new Dimension(width, all.height + margin + trayHeight);
 		revalidate();
 		repaint();
+	}
+
+	/**
+	 * Lines the buttons up in rows.
+	 *
+	 * @return how much height they take
+	 */
+	private int placeButtons(int width, int top)
+	{
+		FontMetrics metrics = getFontMetrics(FontManager.getRunescapeSmallFont());
+		int x = 0;
+		int y = 0;
+		for (Button button : buttons)
+		{
+			int wide = Math.min(width, metrics.stringWidth(button.label) + BUTTON_PADDING * 2);
+			if (x > 0 && x + wide > width)
+			{
+				x = 0;
+				y += BUTTON_HEIGHT + BUTTON_GAP;
+			}
+			button.bounds.setBounds(x, top + y, wide, BUTTON_HEIGHT);
+			x += wide + BUTTON_GAP;
+		}
+		return buttons.isEmpty() ? 0 : y + BUTTON_HEIGHT;
+	}
+
+	/** The cross that hides a part, in the same units as the layout. */
+	private Rectangle cross(Part part)
+	{
+		Rectangle bounds = layout.bounds(part);
+		return new Rectangle(bounds.x + bounds.width - CROSS_MARGIN - CROSS, bounds.y + CROSS_MARGIN, CROSS, CROSS);
+	}
+
+	private Part crossAt(Point at)
+	{
+		Part part = editing && dragged == null ? partAt(at) : null;
+		return part != null && onScreen(cross(part)).contains(at) ? part : null;
+	}
+
+	private Button buttonAt(Point at)
+	{
+		return !editing ? null
+			: buttons.stream().filter(button -> scaled(button.bounds).contains(at)).findFirst().orElse(null);
 	}
 
 	/** How many pixels one unit takes up. */
@@ -368,8 +480,13 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 
 	private Rectangle onScreen(Rectangle bounds)
 	{
+		return scaled(new Rectangle(bounds.x - origin.x, bounds.y - origin.y, bounds.width, bounds.height));
+	}
+
+	private Rectangle scaled(Rectangle bounds)
+	{
 		double scale = scale();
-		return new Rectangle((int) Math.round((bounds.x - origin.x) * scale), (int) Math.round((bounds.y - origin.y) * scale),
+		return new Rectangle((int) Math.round(bounds.x * scale), (int) Math.round(bounds.y * scale),
 			(int) Math.round(bounds.width * scale), (int) Math.round(bounds.height * scale));
 	}
 
@@ -505,6 +622,11 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	@Override
 	public boolean press(Point at)
 	{
+		if (crossAt(at) != null || buttonAt(at) != null)
+		{
+			// Handled as a click
+			return false;
+		}
 		edge = edgeAt(at);
 		resizing = edge != null;
 		if (resizing)
@@ -537,7 +659,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		{
 			// Keep a corner inside so it can't be lost
 			int x = Math.max(origin.x, Math.min(origin.x + baseSize.width - GRIP, startedAt.x + dx));
-			int y = Math.max(origin.y, Math.min(origin.y + baseSize.height - GRIP, startedAt.y + dy));
+			int y = Math.max(origin.y, Math.min(origin.y + baseSize.height - trayHeight - GRIP, startedAt.y + dy));
 			layout.moveTo(dragged, layout.snap(dragged, new Point(x, y)));
 			doLayout();
 			repaint();
@@ -559,6 +681,12 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 	@Override
 	public int hover(Point at)
 	{
+		if (crossAt(at) != null || buttonAt(at) != null)
+		{
+			edge = null;
+			repaint();
+			return Cursor.HAND_CURSOR;
+		}
 		edge = edgeAt(at);
 		repaint();
 		return edge != null ? edge.cursor() : Cursor.MOVE_CURSOR;
@@ -609,7 +737,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 			if (items.keySet().stream().noneMatch(layout::isShown))
 			{
 				GameSkin.drawText(g, "Nothing is shown.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 16);
-				GameSkin.drawText(g, "Right-click to add.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 32);
+				GameSkin.drawText(g, editing ? "Add a part below." : "Click Edit to add.", FontManager.getRunescapeFont(), ColorScheme.LIGHT_GRAY_COLOR, 6, 32);
 			}
 		}
 		finally
@@ -647,6 +775,7 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 				{
 					paintHandles(g, dragged);
 				}
+				buttons.forEach(button -> paintButton(g, button));
 				if (edge != null)
 				{
 					g.setColor(GameSkin.YELLOW);
@@ -659,6 +788,18 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		{
 			g.dispose();
 		}
+	}
+
+	private static void paintButton(Graphics2D g, Button button)
+	{
+		Rectangle bounds = button.bounds;
+		g.setColor(SHADE);
+		g.fill(bounds);
+		g.setColor(GameSkin.ORANGE);
+		g.drawRect(bounds.x, bounds.y, bounds.width - 1, bounds.height - 1);
+		FontMetrics metrics = g.getFontMetrics(FontManager.getRunescapeSmallFont());
+		GameSkin.drawText(g, button.label, FontManager.getRunescapeSmallFont(), Color.WHITE, bounds.x + BUTTON_PADDING,
+			bounds.y + (bounds.height - metrics.getHeight()) / 2 + metrics.getAscent());
 	}
 
 	/** Marks an edge that can be dragged. */
@@ -706,5 +847,14 @@ class Canvas extends JComponent implements PipWindow.DragHandler
 		GameSkin.drawText(g, part.toString(), FontManager.getRunescapeBoldFont(), Color.WHITE,
 			bounds.x + (bounds.width - metrics.stringWidth(part.toString())) / 2,
 			bounds.y + (bounds.height - metrics.getHeight()) / 2 + metrics.getAscent());
+		Rectangle cross = cross(part);
+		int x = cross.x - origin.x;
+		int y = cross.y - origin.y;
+		g.setColor(SHADE);
+		g.fillRect(x, y, CROSS, CROSS);
+		g.setColor(GameSkin.RED);
+		g.drawRect(x, y, CROSS - 1, CROSS - 1);
+		g.drawLine(x + 3, y + 3, x + CROSS - 4, y + CROSS - 4);
+		g.drawLine(x + 3, y + CROSS - 4, x + CROSS - 4, y + 3);
 	}
 }

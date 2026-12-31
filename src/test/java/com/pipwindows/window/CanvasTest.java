@@ -34,6 +34,9 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -171,6 +174,45 @@ public class CanvasTest
 		assertEquals(Part.INVENTORY, canvas.partAt(new Point(20, 20)));
 		assertEquals(Part.SKILL, canvas.partAt(new Point(20, 300)));
 		assertNull(canvas.partAt(new Point(160, 300)));
+	}
+
+	@Test
+	public void theCrossHidesAPartInEditModeOnly()
+	{
+		List<Part> hidden = new ArrayList<>();
+		canvas.setOnHidden(hidden::add);
+		canvas.clicked(new Point(158, 10));
+		assertTrue(hidden.isEmpty());
+		canvas.setEditing(true);
+		fit(2);
+		assertEquals(Cursor.HAND_CURSOR, canvas.hover(new Point(316, 20)));
+		assertFalse("a click rather than a drag", canvas.press(new Point(316, 20)));
+		canvas.clicked(new Point(316, 20));
+		assertEquals(Collections.singletonList(Part.INVENTORY), hidden);
+	}
+
+	@Test
+	public void buttonsWrapUnderThePartsInEditModeOnly()
+	{
+		List<String> clicked = new ArrayList<>();
+		for (int i = 0; i < 9; i++)
+		{
+			String label = "Button " + i;
+			canvas.addButton(label, () -> clicked.add(label));
+		}
+		assertEquals(new Dimension(168, 340), canvas.baseSize());
+		canvas.setEditing(true);
+		fit(2);
+		int top = 2 * (340 + 70);
+		assertTrue(canvas.baseSize().height > 340 + 70 + 18);
+		for (int i = 0; i < 9; i++)
+		{
+			Rectangle bounds = canvas.buttonBounds("Button " + i);
+			assertTrue(bounds.y >= top && new Rectangle(canvas.getSize()).contains(bounds));
+			canvas.clicked(new Point(bounds.x + 5, bounds.y + 5));
+			assertEquals(i + 1, clicked.size());
+			assertEquals("Button " + i, clicked.get(i));
+		}
 	}
 
 	@Test

@@ -206,7 +206,7 @@ public class ChatDisplay
 		if (at.y < 0)
 		{
 			// On the name above it
-			window.openChatList(false);
+			window.openChatList();
 			return;
 		}
 		ChatTab picked = panel.tabAt(at);

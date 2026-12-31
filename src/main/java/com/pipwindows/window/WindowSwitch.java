@@ -26,23 +26,15 @@
 package com.pipwindows.window;
 
 import com.pipwindows.PipWindowsConfig;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.client.input.KeyManager;
-import net.runelite.client.ui.ClientToolbar;
-import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.util.HotkeyListener;
 
-/** The ways to show or hide the whole window from RuneLite: a button in its title bar, and a hotkey. */
+/** The hotkey for rolling the window up to its title bar and back. */
 @Singleton
 public class WindowSwitch
 {
-	@Inject
-	private ClientToolbar toolbar;
-
 	@Inject
 	private KeyManager keyManager;
 
@@ -52,19 +44,10 @@ public class WindowSwitch
 	@Inject
 	private CanvasWindow window;
 
-	private NavigationButton button;
 	private HotkeyListener hotkey;
 
 	public void startUp()
 	{
-		// Without a panel, it goes in the title bar and not the sidebar
-		button = NavigationButton.builder()
-			.tooltip("Show or hide the pop-out window")
-			.icon(icon())
-			.priority(20)
-			.onClick(window::toggleShown)
-			.build();
-		toolbar.addNavigation(button);
 		hotkey = new HotkeyListener(config::showHotkey)
 		{
 			@Override
@@ -80,19 +63,5 @@ public class WindowSwitch
 	public void shutDown()
 	{
 		keyManager.unregisterKeyListener(hotkey);
-		toolbar.removeNavigation(button);
-	}
-
-	/** A small window in front of a bigger one. */
-	private static BufferedImage icon()
-	{
-		BufferedImage icon = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-		Graphics2D g = icon.createGraphics();
-		g.setColor(Color.LIGHT_GRAY);
-		g.drawRect(1, 2, 13, 10);
-		g.setColor(GameSkin.ORANGE);
-		g.fillRect(8, 7, 8, 7);
-		g.dispose();
-		return icon;
 	}
 }
