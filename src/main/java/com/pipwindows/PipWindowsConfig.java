@@ -46,8 +46,8 @@ public interface PipWindowsConfig extends Config
 	@ConfigItem(
 		keyName = SHOW_WINDOW,
 		name = "Show window",
-		description = "Show the whole window, or roll it up so that only its title bar is left. You can also use the button at the"
-			+ " right of the title bar, or the hotkey",
+		description = "Show or hide the whole window. You can also use the button in RuneLite's title bar or the hotkey, or"
+			+ " right-click the window's title to hide it",
 		position = 0
 	)
 	default boolean showWindow()
@@ -57,8 +57,8 @@ public interface PipWindowsConfig extends Config
 
 	@ConfigItem(
 		keyName = "showHotkey",
-		name = "Roll up hotkey",
-		description = "Rolls the window up to its title bar, or back down. It works while RuneLite is the focused window",
+		name = "Show/hide hotkey",
+		description = "Shows or hides the whole window. It works while RuneLite is the focused window",
 		position = 1
 	)
 	default Keybind showHotkey()

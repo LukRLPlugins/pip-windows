@@ -370,8 +370,8 @@ public class AccountLinkTest
 	@Test
 	public void theArrangementReachesEveryoneAndSurvives() throws InterruptedException
 	{
-		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null, false);
-		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B", true);
+		SharedWindow arranged = new SharedWindow("INVENTORY@A,0,0,168,300,true", 10, 20, 1.25, null, false, false);
+		SharedWindow moved = new SharedWindow("INVENTORY@A,0,0,168,300,true", 30, 20, 1.25, "B", true, true);
 		Peer first = open("A");
 		await("first shows", () -> first.state.isShowing());
 		first.link.publishWindow(arranged);
@@ -517,7 +517,7 @@ public class AccountLinkTest
 		assertUnreadable(new ChatPicture(300, 104, "?", "ALL", true, false, false));
 		assertFalse(new ChatRequest(-1, 104, null).isValid());
 		assertFalse(new ChatRequest(300, 5000, null).isValid());
-		assertFalse(new SharedWindow("", null, null, 1, "A;B", false).isValid());
+		assertFalse(new SharedWindow("", null, null, 1, "A;B", false, false).isValid());
 	}
 
 	@Test

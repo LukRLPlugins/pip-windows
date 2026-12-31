@@ -42,6 +42,8 @@ public class SharedWindow
 	String chat;
 	/** Whether the user has hidden it. */
 	boolean hidden;
+	/** Whether the user has rolled it up, so that only its title is left. */
+	boolean rolledUp;
 
 	boolean isValid()
 	{

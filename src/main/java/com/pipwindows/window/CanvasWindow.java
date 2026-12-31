@@ -75,6 +75,7 @@ public class CanvasWindow
 	private static final String COMBINED_SCALE = "combinedScale";
 	private static final String COMBINED_LAYOUT = "combinedParts";
 	private static final String COMBINED_CHAT = "combinedChat";
+	private static final String ROLLED_UP = "windowRolledUp";
 	private static final int VISIBILITY_CHECK_MS = 200;
 	private static final String RESET = "Reset";
 	private static final List<Double> TEXT_SCALES = Arrays.asList(0.75, 1.0, 1.25, 1.5, 2.0);
@@ -109,9 +110,11 @@ public class CanvasWindow
 	private String ownName = "";
 	private Consumer<SharedWindow> onSharedChanged = shared -> { };
 	private Consumer<Boolean> onShowAsked = shown -> { };
-	/** Whether the user has rolled the window up, so that only its title is left. */
+	/** Whether the user has hidden the whole window. */
 	private boolean hidden;
-	/** Whether the client that shows the window last said it was rolled up. */
+	/** Whether the user has rolled the window up, so that only its title is left. */
+	private boolean rolledUp;
+	/** Whether the client that shows the window last said it was hidden. */
 	private boolean followedHidden;
 	/** The character whose chat the user picked for the shared window, or null for this client's own. */
 	private String chatAccount;
@@ -265,17 +268,23 @@ public class CanvasWindow
 		}
 	}
 
-	/** Rolls the window down or up, and remembers it. Call from any thread. */
+	/** Shows or hides the whole window, and remembers it. Call from any thread. */
 	public void setShown(boolean shown)
 	{
 		// The rest happens when the setting changes, since the user can also change it in RuneLite's settings
 		configManager.setConfiguration(PipWindowsConfig.GROUP, PipWindowsConfig.SHOW_WINDOW, shown);
 	}
 
-	/** Rolls the window down if it's rolled up, and up otherwise. Call from any thread. */
+	/** Hides the window if the user has it shown, and shows it otherwise. Call from any thread. */
 	public void toggleShown()
 	{
 		setShown(!config.showWindow());
+	}
+
+	private void setRolledUp(boolean rolledUp)
+	{
+		// As with hiding, the rest happens when the setting changes
+		configManager.setConfiguration(PipWindowsConfig.GROUP, ROLLED_UP, rolledUp);
 	}
 
 	/** Sets what to call when the chat is shown, hidden or comes from another account. It may be called for less. */
@@ -341,6 +350,7 @@ public class CanvasWindow
 			configManager.setConfiguration(PipWindowsConfig.GROUP, COMBINED_LOCATION, new Point(shared.getX(), shared.getY()));
 		}
 		saveChatAccount(shared.getChat());
+		setRolledUp(shared.isRolledUp());
 		followedHidden = shared.isHidden();
 		setShown(!followedHidden);
 		if (combined)
@@ -354,7 +364,7 @@ public class CanvasWindow
 	{
 		Point location = savedLocation();
 		return new SharedWindow(canvas.currentLayout().save(ownName), location == null ? null : location.x,
-			location == null ? null : location.y, window.scale(), chatAccount, hidden);
+			location == null ? null : location.y, window.scale(), chatAccount, hidden, rolledUp);
 	}
 
 	private void restore()
@@ -448,18 +458,22 @@ public class CanvasWindow
 		if (window != null)
 		{
 			window.setOpacity(config.opacity());
-			if (hidden == config.showWindow())
+			boolean nowRolledUp = Boolean.TRUE.equals(
+				configManager.getConfiguration(PipWindowsConfig.GROUP, ROLLED_UP, Boolean.class));
+			if (hidden == config.showWindow() || rolledUp != nowRolledUp)
 			{
-				hiddenChanged(!hidden);
+				shownChanged(!config.showWindow(), nowRolledUp);
 			}
 			update();
 		}
 	}
 
-	private void hiddenChanged(boolean hidden)
+	private void shownChanged(boolean hidden, boolean rolledUp)
 	{
+		boolean asking = hidden != this.hidden && hidden != followedHidden;
 		this.hidden = hidden;
-		frame.setRolledUp(hidden);
+		this.rolledUp = rolledUp;
+		frame.setRolledUp(rolledUp);
 		closeDropDown();
 		if (canvas.isEditing())
 		{
@@ -471,7 +485,7 @@ public class CanvasWindow
 		{
 			onSharedChanged.accept(shared());
 		}
-		else if (combined && hidden != followedHidden)
+		else if (combined && asking)
 		{
 			onShowAsked.accept(!hidden);
 		}
@@ -503,7 +517,7 @@ public class CanvasWindow
 			}
 		});
 		// Editing is easier with the game in view, so that keeps the window up
-		boolean visible = wanted && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
+		boolean visible = wanted && !hidden && (config.showWhen() == ShowWhen.ALWAYS || !focused || canvas.isEditing());
 		if (dropDown != null && (!visible || dropDown.isPointerGone()))
 		{
 			closeDropDown();
@@ -531,7 +545,7 @@ public class CanvasWindow
 		}
 		if (frame.isOnRollUp(at))
 		{
-			toggleShown();
+			setRolledUp(!rolledUp);
 			return;
 		}
 		Point inCanvas = SwingUtilities.convertPoint(frame, at, canvas);
@@ -572,11 +586,12 @@ public class CanvasWindow
 	private void openWindowMenu()
 	{
 		Menu menu = new Menu();
-		if (!hidden)
+		if (!rolledUp)
 		{
 			menu.add(canvas.isEditing() ? "Done editing" : "Edit", () -> edit(!canvas.isEditing()));
 		}
-		menu.add(hidden ? "Roll down" : "Roll up", this::toggleShown);
+		menu.add(rolledUp ? "Roll down" : "Roll up", () -> setRolledUp(!rolledUp));
+		menu.add("Hide window", () -> setShown(false));
 		menu.open();
 	}
 
@@ -689,7 +704,7 @@ public class CanvasWindow
 
 	private void resize()
 	{
-		frame.configure(hidden ? new Dimension(canvas.baseSize().width, 0) : canvas.baseSize(), true);
+		frame.configure(rolledUp ? new Dimension(canvas.baseSize().width, 0) : canvas.baseSize(), true);
 		window.setBaseSize(frame.baseSize());
 	}
 
@@ -743,7 +758,7 @@ public class CanvasWindow
 		Set<Part> shown = new TreeSet<>(canvas.parts());
 		shown.addAll(Part.OWN);
 		shown.removeIf(part -> !canvas.currentLayout().isShown(part));
-		if (hidden)
+		if (hidden || rolledUp)
 		{
 			// It isn't drawn or shared while nobody can see it. The others still need to notice when to alert
 			shown.remove(Part.CHAT);
@@ -823,7 +838,7 @@ public class CanvasWindow
 		@Override
 		public boolean press(Point at)
 		{
-			boolean handled = !hidden && canvas.press(SwingUtilities.convertPoint(frame, at, canvas));
+			boolean handled = !rolledUp && canvas.press(SwingUtilities.convertPoint(frame, at, canvas));
 			if (handled)
 			{
 				closeDropDown();
@@ -846,7 +861,7 @@ public class CanvasWindow
 		@Override
 		public int hover(Point at)
 		{
-			return hidden ? Cursor.MOVE_CURSOR : canvas.hover(SwingUtilities.convertPoint(frame, at, canvas));
+			return rolledUp ? Cursor.MOVE_CURSOR : canvas.hover(SwingUtilities.convertPoint(frame, at, canvas));
 		}
 
 		@Override
