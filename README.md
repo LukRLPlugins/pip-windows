@@ -5,6 +5,21 @@ like, so you can keep an eye on the game while doing something else.
 
 Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/alert.png" alt="The window with three accounts, the title bar and one skill watch red because that account stopped mining" height="420"><br>
+      <sub>Luk3 stopped mining, so its skill watch and the title bar turn red</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/edit.png" alt="Edit mode, with a cross on each part and buttons along the bottom" height="420"><br>
+      <sub>Edit mode: move, resize, hide and add parts</sub>
+    </td>
+  </tr>
+</table>
+
+These show three accounts in one window, which is [optional](#several-accounts). Normally each client has its own.
+
 ## The window
 - **Resize:** drag any edge or corner of the window. The parts along that edge get the extra room, which shows more, such
   as longer and extra lines of chat. The text stays the same size.
@@ -15,6 +30,8 @@ Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 - **Right-click a part** to edit or hide it without looking for a button.
 - **Roll up:** click the button at the right of the title bar to leave only the title bar, and again to get the rest back. The
   title bar still turns red for alerts.
+
+  <img src="docs/images/rolled-up.png" alt="The window rolled up to a red title bar, on top of a text editor" width="600">
 - **Hide the whole window:** right-click its title and pick "Hide window". The button in RuneLite's title bar hides it too, and
   brings it back, or set a "Show/hide hotkey", which works while RuneLite is focused. You still get RuneLite's notifications.
 - **Reset:** in Edit mode, puts the parts, their sizes, the text size and the window's position back to how they started. It
@@ -68,6 +85,19 @@ See [docs/plan.md](docs/plan.md) for details.
 ## Several accounts
 Turn on "Combine accounts" in each client. The first one you opened shows every account in its window, and the others hide
 theirs. If it closes, another takes over with the same layout.
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/accounts.png" alt="Three accounts in one window, each with an inventory and skill watch, and one chat" height="420"><br>
+      <sub>Three accounts in one window</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/chat-account.png" alt="The menu from right-clicking the chat, listing three accounts" height="220"><br>
+      <sub>Right-click the chat to pick whose it shows</sub>
+    </td>
+  </tr>
+</table>
 
 - Each account has its own inventory and skill watch, with its character's name above. Move, resize and hide them like any
   other part. Accounts that leave come back to the same place.

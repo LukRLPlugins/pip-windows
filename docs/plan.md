@@ -46,7 +46,7 @@ and an optional flashing border around the monitor edge.
 - [x] Chat window with filter tabs. Confirmed in-game 2026-12-29
 - [x] One window per character with parts the user can arrange. Confirmed in-game 2026-12-29
 - [x] Icon
-- [ ] Screenshots
+- [x] Screenshots
 - [x] v1 Hub submission. Merged 2026-12-29
 - [x] Resizing by the edges, Edit mode and the Group tab. Confirmed in-game 2026-12-29
 - [x] Several accounts in one window, right-click menus, rolling up and hiding. Confirmed in-game 2026-12-31
