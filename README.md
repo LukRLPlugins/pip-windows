@@ -73,8 +73,9 @@ theirs. If it closes, another takes over with the same layout.
   other part. Accounts that leave come back to the same place.
 - You can hide or show the window from any of the clients.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
-- There's one chat, and you choose whose it shows: click the name above it. The tabs then filter that account's chat.
-  Until you choose, or while that account is logged out, it shows the client that has the window.
+- There's one chat, and you choose whose it shows: right-click it and pick an account, or click the name above it.
+  The tabs then filter that account's chat. Until you choose, or while that account is logged out, it shows
+  the client that has the window.
   An account's chat is only shared while you've picked it and the chat is showing.
 
 Your clients share small files in `.runelite/plugin-data/pip-windows/accounts`, and don't use the network. Each one saves its

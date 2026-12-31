@@ -303,18 +303,27 @@ public class CanvasWindow
 	/** Lets the user pick whose chat to show, if there's a choice. */
 	public void openChatList()
 	{
-		List<String> accounts = new ArrayList<>(canvas.otherAccounts());
-		if (accounts.isEmpty())
+		if (!canvas.otherAccounts().isEmpty())
 		{
-			return;
+			List<String> accounts = chatAccounts();
+			openList(Part.CHAT, 0, accounts, accounts.indexOf(shownChatAccount()), picked -> pickChat(accounts.get(picked)));
 		}
+	}
+
+	/** The characters whose chat can be shown, with this client's own first. */
+	private List<String> chatAccounts()
+	{
+		List<String> accounts = new ArrayList<>(canvas.otherAccounts());
 		if (!characterName.get().isEmpty())
 		{
 			accounts.add(0, characterName.get());
 		}
-		String from = chatFrom();
-		int selected = accounts.indexOf(from.isEmpty() ? characterName.get() : from);
-		openList(Part.CHAT, 0, accounts, selected, picked -> pickChat(accounts.get(picked)));
+		return accounts;
+	}
+
+	private String shownChatAccount()
+	{
+		return chatFrom().isEmpty() ? characterName.get() : chatFrom();
 	}
 
 	private void pickChat(String account)
@@ -579,6 +588,18 @@ public class CanvasWindow
 		Menu menu = new Menu();
 		menu.add(canvas.isEditing() ? "Done editing" : "Edit", () -> edit(!canvas.isEditing()));
 		menu.add("Hide " + part.toString().toLowerCase(), () -> setShown(part, false));
+		List<String> accounts = chatAccounts();
+		if (part.equals(Part.CHAT) && accounts.size() > 1)
+		{
+			for (String account : accounts)
+			{
+				if (account.equals(shownChatAccount()))
+				{
+					menu.selected = menu.rows.size();
+				}
+				menu.add("Chat: " + account, () -> pickChat(account));
+			}
+		}
 		menu.open();
 	}
 
@@ -819,6 +840,8 @@ public class CanvasWindow
 	{
 		private final List<String> rows = new ArrayList<>();
 		private final List<Runnable> actions = new ArrayList<>();
+		/** The row for what's already chosen, or -1. */
+		private int selected = -1;
 
 		private void add(String row, Runnable action)
 		{
@@ -828,7 +851,7 @@ public class CanvasWindow
 
 		private void open()
 		{
-			openMenuList(rows, -1, picked -> actions.get(picked).run());
+			openMenuList(rows, selected, picked -> actions.get(picked).run());
 		}
 	}
 
