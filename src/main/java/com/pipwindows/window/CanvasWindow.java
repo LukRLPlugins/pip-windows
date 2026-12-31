@@ -296,8 +296,17 @@ public class CanvasWindow
 	/** The account in another client whose chat should be shown, or empty for this client's own. */
 	public String chatFrom()
 	{
-		// While the one that was picked is away, this client's own is better than nothing
-		return combined && chatAccount != null && canvas.otherAccounts().contains(chatAccount) ? chatAccount : "";
+		Set<String> others = canvas.otherAccounts();
+		if (!combined || others.isEmpty())
+		{
+			return "";
+		}
+		if (chatAccount != null && others.contains(chatAccount))
+		{
+			return chatAccount;
+		}
+		// While the one that was picked is away, this client's own is better than nothing, and then anyone who's there
+		return ownName.isEmpty() ? others.iterator().next() : "";
 	}
 
 	/** Lets the user pick whose chat to show, if there's a choice. */
@@ -757,6 +766,8 @@ public class CanvasWindow
 		String shared = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_LAYOUT) : null;
 		chatAccount = combined ? configManager.getConfiguration(PipWindowsConfig.GROUP, COMBINED_CHAT) : null;
 		canvas.setOwnName(combined ? ownName : null);
+		// Before the layout, so that the other parts don't take the chat's place
+		canvas.setChatFrom(chatFrom());
 		canvas.setLayout(shared != null ? Layout.load(shared, ownName) : characterLayout());
 		publishShownParts();
 		resize();

@@ -74,9 +74,9 @@ theirs. If it closes, another takes over with the same layout.
 - You can hide or show the window from any of the clients.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
 - There's one chat, and you choose whose it shows: right-click it and pick an account, or click the name above it.
-  The tabs then filter that account's chat. Until you choose, or while that account is logged out, it shows
-  the client that has the window.
-  An account's chat is only shared while you've picked it and the chat is showing.
+  The tabs then filter that account's chat. Until you choose, or while that account is logged out, it shows the account in
+  the client that has the window. If that one is logged out too, it shows another account that isn't.
+  An account's chat is only shared while the window is showing it.
 
 Your clients share small files in `.runelite/plugin-data/pip-windows/accounts`, and don't use the network. Each one saves its
 character's name, inventory and skill, and its chat only while it's shown. The window's client saves which skill to watch,
