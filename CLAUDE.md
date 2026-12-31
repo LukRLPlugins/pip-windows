@@ -18,8 +18,11 @@ AGENTS.md (RuneLite's official agent rules, kept verbatim; don't edit it). Scope
 
 ## Architecture
 - `window/`: `PipWindow`, the always-on-top window. It must never take focus or send input to the game.
-- `window/CanvasWindow`: the plugin's one window. Owns the title bar menu, show/hide and flashing, and saves the position and
-  layout per character (RuneLite RS profile). Every display adds its panel to it as a `Part`.
+- `window/CanvasWindow`: the plugin's one window. Owns Edit mode's buttons, the right-click menus, hiding, rolling up and flashing,
+  and saves the position and layout per character (RuneLite RS profile). Every display adds its panel to it as a `Part`.
+- Hidden (`showWindow`) and rolled up (`windowRolledUp`) are separate, and saved for every character. Alerts still run in both,
+  but the chat isn't drawn or shared. `window/WindowSwitch` is the hotkey and the button in RuneLite's title bar. In a shared
+  window, any client can ask for it to be shown or hidden.
 - `window/Canvas`: holds the parts and handles dragging them. `window/Layout`: the arranging maths (snapping, no overlaps),
   and `window/EdgeDrag`: the resizing maths, both free of Swing. `Part` names are saved in layouts, so never rename them once released.
 - Parts are given room (`PartPanel.area()`) in units that don't depend on the text size, which is the window's scale.

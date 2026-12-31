@@ -2,6 +2,18 @@
 
 What changed in each version of Luk's Odd Pop-out Window, newest first.
 
+## Unreleased
+**New**
+- **Combine accounts** shows the inventory and skilling of every client you have open in one window, with the chat of the
+  account you choose. It's off until you turn it on in each client, and nothing leaves your computer.
+- **Share alerts** saves which characters are waiting for you to a file on your computer, for other programs to show. It's off
+  until you turn it on.
+- Right-click a part to edit or hide it.
+- Roll the window up to its title bar, or hide it completely. A button in RuneLite's title bar or a hotkey brings it back.
+
+**Changed**
+- The window's menu is gone. "Edit" is in the title bar, and adding parts, the text size and reset are buttons in Edit mode.
+
 ## 1.1.0
 **New**
 - Drag any edge or corner of the window to give the parts along it more room. Text size is now its own choice in the menu.

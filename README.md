@@ -6,14 +6,18 @@ like, so you can keep an eye on the game while doing something else.
 Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 
 ## The window
-- Use the menu at the right of the title bar to show or hide each part, edit the layout or change the text size.
 - **Resize:** drag any edge or corner of the window. The parts along that edge get the extra room, which shows more, such
   as longer and extra lines of chat. The text stays the same size.
-- **Text size:** pick one from the menu to make everything bigger or smaller.
-- **Edit:** pick it from the menu, then drag parts to move them, or drag their edges and corners to change their shape.
-  They line up with each other and never overlap.
-  Click "Done" when you're finished.
-- **Reset to default:** puts the parts, their sizes, the text size and the window's position back to how they started. It
+- **Edit:** click it at the left of the title bar, then drag parts to move them, or drag their edges and corners to change
+  their shape. They line up with each other and never overlap. Click "Done" when you're finished. While editing you can also:
+  - click a part's cross to hide it, and its "+" button below the parts to add it again;
+  - make everything bigger or smaller with "Text +" and "Text -".
+- **Right-click a part** to edit or hide it without looking for a button.
+- **Roll up:** click the button at the right of the title bar to leave only the title bar, and again to get the rest back. The
+  title bar still turns red for alerts.
+- **Hide the whole window:** right-click its title and pick "Hide window". The button in RuneLite's title bar hides it too, and
+  brings it back, or set a "Show/hide hotkey", which works while RuneLite is focused. You still get RuneLite's notifications.
+- **Reset:** in Edit mode, puts the parts, their sizes, the text size and the window's position back to how they started. It
   asks first. Characters with their own layout keep theirs, and your settings in RuneLite don't change.
 - Drag anywhere else to move the whole window.
 - The position, size and layout are remembered for each character.
@@ -36,7 +40,7 @@ Install it from RuneLite's Plugin Hub: search for "Luk's Odd Pop-out Window".
 - Skills: Woodcutting, Mining, Fishing, Cooking, Smithing, Fletching, Crafting and Herblore.
 
 ## Chat
-- Shows your latest messages in the game's colours. It's hidden until you turn it on from the window's menu.
+- Shows your latest messages in the game's colours. It's hidden until you add it: click "Edit", then "+ Chat".
   Make it taller to see more lines.
 - Tabs along the bottom filter it like the game's: All, Game, Public, Private, Channel, Clan and Trade, which is
   Group for group ironmen. The choice is
@@ -67,15 +71,17 @@ theirs. If it closes, another takes over with the same layout.
 
 - Each account has its own inventory and skill watch, with its character's name above. Move, resize and hide them like any
   other part. Accounts that leave come back to the same place.
+- You can hide or show the window from any of the clients.
 - Alerts flash the account they're about, until you look at that account's client or click the window.
-- There's one chat, and you choose whose it shows: click the name above it, or pick "Chat from..." in the menu. The tabs then
-  filter that account's chat. Until you choose, or while that account is logged out, it shows the client that has the window.
+- There's one chat, and you choose whose it shows: click the name above it. The tabs then filter that account's chat.
+  Until you choose, or while that account is logged out, it shows the client that has the window.
   An account's chat is only shared while you've picked it and the chat is showing.
 
 Your clients share small files in `.runelite/plugin-data/pip-windows/accounts`, and don't use the network. Each one saves its
 character's name, inventory and skill, and its chat only while it's shown. The window's client saves which skill to watch,
-whose chat to show and how the window is arranged. The files are deleted when a client closes, and what a crash leaves
-behind is deleted the next time you combine accounts. Nothing you do in the window reaches the game.
+whose chat to show, how the window is arranged and whether it's hidden. The files are deleted when a client
+closes, and what a crash leaves behind is deleted the next time you combine accounts. Nothing you do in the window reaches
+the game.
 
 ## Sharing alerts with other programs
 Turn on "Share alerts" to save which characters are waiting for you to a file, so that something like a Stream Deck key can
